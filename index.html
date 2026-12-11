@@ -40,6 +40,7 @@
     .io-row label.file-btn:hover { background: #475569; }
     #map { flex: 1; height: 100vh; width: calc(100vw - 390px); background: #1e293b; }
     .leg-label-icon { background: rgba(15, 23, 42, 0.88); border: 1px solid #475569; color: #f8fafc; padding: 2px 5px; border-radius: 4px; font-size: 11px; white-space: nowrap; text-align: center; }
+    .current-arrow { pointer-events: none; text-align: center; line-height: 1; font-weight: bold; text-shadow: 0 0 3px rgba(0,0,0,0.85); }
   </style>
 </head>
 <body>
@@ -116,15 +117,80 @@
     attribution: 'AIS Density &copy; GMTDS'
   });
 
-  const oceanCurrentsLayer = L.tileLayer.wms('https://wms.hycom.org/thredds/wms/ESPC-D-V02/uv3z', {
-    layers: 'sea_water_velocity',
-    styles: 'vector/rainbow',
-    format: 'image/png',
-    transparent: true,
-    opacity: 0.75,
-    colorscalerange: '0,1.5',
-    attribution: 'Ocean Currents &copy; HYCOM'
-  });
+  // Live Open-Meteo Marine Ocean Surface Currents Layer (Vector Arrows + Knots)
+  const oceanCurrentsGroup = L.layerGroup();
+  let currentFetchTimer = null;
+
+  function getCurrentColor(knots) {
+    if (knots < 0.5) return '#38bdf8';   // Light cyan (0 - 0.5 kt)
+    if (knots < 1.0) return '#34d399';   // Emerald green (0.5 - 1.0 kt)
+    if (knots < 1.8) return '#facc15';   // Yellow (1.0 - 1.8 kt)
+    if (knots < 2.5) return '#fb923c';   // Orange (1.8 - 2.5 kt)
+    return '#f87171';                    // Red (> 2.5 kt)
+  }
+
+  async function updateOceanCurrents() {
+    if (!map.hasLayer(oceanCurrentsGroup)) return;
+    const bounds = map.getBounds();
+    const s = Math.max(-80, bounds.getSouth());
+    const n = Math.min(80, bounds.getNorth());
+    const w = bounds.getWest();
+    const e = bounds.getEast();
+
+    const rows = 9;
+    const cols = 12;
+    const lats = [];
+    const lngs = [];
+
+    for (let r = 0; r < rows; r++) {
+      const lat = s + ((n - s) * (r + 0.5)) / rows;
+      for (let c = 0; c < cols; c++) {
+        let lng = w + ((e - w) * (c + 0.5)) / cols;
+        lng = ((((lng + 180) % 360) + 360) % 360) - 180;
+        lats.push(lat.toFixed(2));
+        lngs.push(lng.toFixed(2));
+      }
+    }
+
+    const url = 'https://marine-api.open-meteo.com/v1/marine?latitude=' + lats.join(',') +
+                '&longitude=' + lngs.join(',') +
+                '&current=ocean_current_velocity,ocean_current_direction&velocity_unit=kn';
+
+    try {
+      const res = await fetch(url);
+      const data = await res.json();
+      if (!map.hasLayer(oceanCurrentsGroup)) return;
+      oceanCurrentsGroup.clearLayers();
+
+      const items = Array.isArray(data) ? data : [data];
+      items.forEach(function(pt) {
+        if (!pt || !pt.current) return;
+        const vel = pt.current.ocean_current_velocity;
+        const dir = pt.current.ocean_current_direction;
+        if (vel === null || vel === undefined || dir === null || dir === undefined) return;
+
+        const color = getCurrentColor(vel);
+        const size = Math.min(26, Math.max(14, 13 + vel * 4));
+        const icon = L.divIcon({
+          className: 'current-arrow',
+          html: '<div style="transform: rotate(' + dir + 'deg); color:' + color + '; font-size:' + size + 'px;">&#8593;</div>',
+          iconSize: [24, 24],
+          iconAnchor: [12, 12]
+        });
+
+        L.marker([pt.latitude, pt.longitude], { icon: icon, interactive: true })
+          .bindTooltip('Current: ' + vel.toFixed(2) + ' kt @ ' + Math.round(dir) + '&deg; T', { direction: 'top' })
+          .addTo(oceanCurrentsGroup);
+      });
+    } catch (err) {
+      console.warn('Currents fetch error:', err);
+    }
+  }
+
+  function scheduleCurrentsUpdate() {
+    clearTimeout(currentFetchTimer);
+    currentFetchTimer = setTimeout(updateOceanCurrents, 350);
+  }
 
   const map = L.map('map', {
     center: [12.97, 74.80],
@@ -132,13 +198,18 @@
     layers: [osmBase, openSeaMap]
   });
 
+  map.on('overlayadd', function(e) {
+    if (e.layer === oceanCurrentsGroup) updateOceanCurrents();
+  });
+  map.on('moveend', scheduleCurrentsUpdate);
+
   setTimeout(function() { map.invalidateSize(); }, 250);
 
   L.control.layers(
     { 'OpenStreetMap': osmBase, 'Dark Nautical': cartoDark },
     {
       'OpenSeaMap Seamarks': openSeaMap,
-      'Ocean Surface Currents (HYCOM)': oceanCurrentsLayer,
+      'Ocean Surface Currents (Live)': oceanCurrentsGroup,
       'AIS Traffic Density': aisDensityLayer
     }
   ).addTo(map);
