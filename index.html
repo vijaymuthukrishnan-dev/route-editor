@@ -116,6 +116,16 @@
     attribution: 'AIS Density &copy; GMTDS'
   });
 
+  const oceanCurrentsLayer = L.tileLayer.wms('https://wms.hycom.org/thredds/wms/ESPC-D-V02/uv3z', {
+    layers: 'sea_water_velocity',
+    styles: 'vector/rainbow',
+    format: 'image/png',
+    transparent: true,
+    opacity: 0.75,
+    colorscalerange: '0,1.5',
+    attribution: 'Ocean Currents &copy; HYCOM'
+  });
+
   const map = L.map('map', {
     center: [12.97, 74.80],
     zoom: 6,
@@ -126,7 +136,11 @@
 
   L.control.layers(
     { 'OpenStreetMap': osmBase, 'Dark Nautical': cartoDark },
-    { 'OpenSeaMap Seamarks': openSeaMap, 'AIS Traffic Density': aisDensityLayer }
+    {
+      'OpenSeaMap Seamarks': openSeaMap,
+      'Ocean Surface Currents (HYCOM)': oceanCurrentsLayer,
+      'AIS Traffic Density': aisDensityLayer
+    }
   ).addTo(map);
 
   let waypoints = [];
