@@ -44,7 +44,7 @@
     .leg-label-icon { background: rgba(15, 23, 42, 0.88); border: 1px solid #475569; color: #f8fafc; padding: 2px 5px; border-radius: 4px; font-size: 11px; white-space: nowrap; text-align: center; }
     #current-legend {
       position: absolute; bottom: 26px; right: 12px; z-index: 1000;
-      background: rgba(15, 23, 42, 0.9); border: 1px solid #334155; border-radius: 6px;
+      background: rgba(15, 23, 42, 0.92); border: 1px solid #334155; border-radius: 6px;
       padding: 6px 10px; font-size: 11px; color: #e2e8f0; display: none;
     }
     .legend-bar {
@@ -109,7 +109,7 @@
   <div id="map"></div>
   <canvas id="windy-canvas"></canvas>
   <div id="current-legend">
-    <div><b>Ocean Surface Currents (kt)</b></div>
+    <div id="current-status"><b>Ocean Surface Currents (kt)</b></div>
     <div class="legend-bar"></div>
     <div class="legend-labels"><span>0.0</span><span>0.5</span><span>1.0</span><span>1.8</span><span>2.5+</span></div>
   </div>
@@ -144,9 +144,9 @@
   const ctx = canvas.getContext('2d');
   let animFrameId = null;
   let fetchTimer = null;
-  let currentGrid = null; // { rows, cols, s, n, w, e, uGrid, vGrid, speedGrid }
+  let currentGrid = null;
   let particles = [];
-  const NUM_PARTICLES = 1800;
+  const NUM_PARTICLES = 2200;
 
   function resizeCanvas() {
     const rect = document.getElementById('map-container').getBoundingClientRect();
@@ -157,11 +157,11 @@
   resizeCanvas();
 
   function getStreamColor(knots) {
-    if (knots < 0.3) return 'rgba(56, 189, 248, 0.85)';   // Cyan
-    if (knots < 0.7) return 'rgba(52, 211, 153, 0.9)';    // Emerald
-    if (knots < 1.3) return 'rgba(250, 204, 21, 0.95)';   // Yellow
-    if (knots < 2.0) return 'rgba(249, 115, 22, 0.95)';   // Orange
-    return 'rgba(239, 68, 68, 1.0)';                      // Red
+    if (knots < 0.3) return '#0284c7';   // Rich Blue (visible on both light & dark maps)
+    if (knots < 0.7) return '#059669';   // Emerald
+    if (knots < 1.3) return '#eab308';   // Gold/Yellow
+    if (knots < 2.0) return '#f97316';   // Orange
+    return '#ef4444';                    // Red
   }
 
   function initParticles() {
@@ -170,13 +170,13 @@
       particles.push({
         x: Math.random() * canvas.width,
         y: Math.random() * canvas.height,
-        age: Math.floor(Math.random() * 80),
-        maxAge: 50 + Math.floor(Math.random() * 50)
+        age: Math.floor(Math.random() * 70),
+        maxAge: 45 + Math.floor(Math.random() * 45)
       });
     }
   }
 
-  // Bilinear interpolation of u (eastward) and v (northward) velocity at screen (x, y)
+  // Nearest-neighbor + smooth interpolation that does NOT drop coastal cells when adjacent cell is land
   function sampleField(x, y) {
     if (!currentGrid) return null;
     const latlng = map.containerPointToLatLng([x, y]);
@@ -184,13 +184,17 @@
     let lng = latlng.lng;
 
     if (lat < currentGrid.s || lat > currentGrid.n) return null;
-    // Normalize longitude relative to grid west
     while (lng < currentGrid.w) lng += 360;
     while (lng > currentGrid.e) lng -= 360;
     if (lng < currentGrid.w || lng > currentGrid.e) return null;
 
     const fy = ((lat - currentGrid.s) / (currentGrid.n - currentGrid.s)) * (currentGrid.rows - 1);
     const fx = ((lng - currentGrid.w) / (currentGrid.e - currentGrid.w)) * (currentGrid.cols - 1);
+
+    // Check nearest grid cell first: if nearest cell is land (null), stop at coastline
+    const nr = Math.round(fy);
+    const nc = Math.round(fx);
+    if (currentGrid.uGrid[nr][nc] === null) return null;
 
     const r0 = Math.floor(fy);
     const c0 = Math.floor(fx);
@@ -199,18 +203,19 @@
     const wy = fy - r0;
     const wx = fx - c0;
 
-    const u00 = currentGrid.uGrid[r0][c0];
-    const u10 = currentGrid.uGrid[r0][c1];
-    const u01 = currentGrid.uGrid[r1][c0];
-    const u11 = currentGrid.uGrid[r1][c1];
+    // Fallback any null neighbor to nearest valid water cell so coastal waters still flow smoothly!
+    const fallbackU = currentGrid.uGrid[nr][nc];
+    const fallbackV = currentGrid.vGrid[nr][nc];
 
-    const v00 = currentGrid.vGrid[r0][c0];
-    const v10 = currentGrid.vGrid[r0][c1];
-    const v01 = currentGrid.vGrid[r1][c0];
-    const v11 = currentGrid.vGrid[r1][c1];
+    const u00 = currentGrid.uGrid[r0][c0] !== null ? currentGrid.uGrid[r0][c0] : fallbackU;
+    const u10 = currentGrid.uGrid[r0][c1] !== null ? currentGrid.uGrid[r0][c1] : fallbackU;
+    const u01 = currentGrid.uGrid[r1][c0] !== null ? currentGrid.uGrid[r1][c0] : fallbackU;
+    const u11 = currentGrid.uGrid[r1][c1] !== null ? currentGrid.uGrid[r1][c1] : fallbackU;
 
-    // If any corner is on land (null), stop particle cleanly at coastline
-    if (u00 === null || u10 === null || u01 === null || u11 === null) return null;
+    const v00 = currentGrid.vGrid[r0][c0] !== null ? currentGrid.vGrid[r0][c0] : fallbackV;
+    const v10 = currentGrid.vGrid[r0][c1] !== null ? currentGrid.vGrid[r0][c1] : fallbackV;
+    const v01 = currentGrid.vGrid[r1][c0] !== null ? currentGrid.vGrid[r1][c0] : fallbackV;
+    const v11 = currentGrid.vGrid[r1][c1] !== null ? currentGrid.vGrid[r1][c1] : fallbackV;
 
     const u = (1 - wy) * ((1 - wx) * u00 + wx * u10) + wy * ((1 - wx) * u01 + wx * u11);
     const v = (1 - wy) * ((1 - wx) * v00 + wx * v10) + wy * ((1 - wx) * v01 + wx * v11);
@@ -221,13 +226,13 @@
   function animateParticles() {
     if (!map.hasLayer(windyToggleLayer)) return;
 
-    // Fade existing trails smoothly for Windy-style glowing comet tails
     ctx.globalCompositeOperation = 'destination-in';
-    ctx.fillStyle = 'rgba(0, 0, 0, 0.92)';
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.90)';
     ctx.fillRect(0, 0, canvas.width, canvas.height);
     ctx.globalCompositeOperation = 'source-over';
 
-    ctx.lineWidth = 1.6;
+    ctx.lineWidth = 2.0;
+    ctx.lineCap = 'round';
 
     if (currentGrid) {
       for (let i = 0; i < particles.length; i++) {
@@ -241,17 +246,17 @@
         }
 
         const vec = sampleField(p.x, p.y);
-        if (!vec || vec.speed < 0.02) {
+        if (!vec || vec.speed < 0.01) {
           p.x = Math.random() * canvas.width;
           p.y = Math.random() * canvas.height;
           p.age = 0;
           continue;
         }
 
-        // Screen Y increases downward, so northward velocity (v) subtracts from Y
-        const scale = 2.4;
-        const nx = p.x + vec.u * scale;
-        const ny = p.y - vec.v * scale;
+        // Minimum visual speed boost so gentle 0.15 kt currents still visibly glide across screen
+        const visualBoost = Math.max(1.8, 3.2 / Math.max(0.25, vec.speed));
+        const nx = p.x + vec.u * visualBoost;
+        const ny = p.y - vec.v * visualBoost;
 
         ctx.beginPath();
         ctx.strokeStyle = getStreamColor(vec.speed);
@@ -275,14 +280,17 @@
 
   async function fetchCurrentField() {
     if (!map.hasLayer(windyToggleLayer)) return;
+    const statusEl = document.getElementById('current-status');
+    statusEl.innerHTML = '<b>Loading Ocean Currents...</b>';
+
     const bounds = map.getBounds();
     const s = Math.max(-75, bounds.getSouth());
     const n = Math.min(75, bounds.getNorth());
     const w = bounds.getWest();
     const e = bounds.getEast();
 
-    const rows = 8;
-    const cols = 10;
+    const rows = 7;
+    const cols = 9;
     const coords = [];
 
     for (let r = 0; r < rows; r++) {
@@ -294,46 +302,49 @@
       }
     }
 
+    // Sequential small batches of 15 to avoid Open-Meteo 429 rate-limit bursts
     const chunks = [];
-    for (let i = 0; i < coords.length; i += 20) {
-      chunks.push(coords.slice(i, i + 20));
+    for (let i = 0; i < coords.length; i += 15) {
+      chunks.push(coords.slice(i, i + 15));
     }
 
+    const uGrid = Array.from({ length: rows }, function() { return Array(cols).fill(null); });
+    const vGrid = Array.from({ length: rows }, function() { return Array(cols).fill(null); });
+    let waterPoints = 0;
+
     try {
-      const results = await Promise.all(chunks.map(function(ch) {
+      for (let chunkIdx = 0; chunkIdx < chunks.length; chunkIdx++) {
+        if (!map.hasLayer(windyToggleLayer)) return;
+        const ch = chunks[chunkIdx];
         const lats = ch.map(function(item) { return item.lat; }).join(',');
         const lngs = ch.map(function(item) { return item.lng; }).join(',');
         const url = 'https://marine-api.open-meteo.com/v1/marine?latitude=' + lats +
                     '&longitude=' + lngs +
                     '&current=ocean_current_velocity,ocean_current_direction&velocity_unit=kn';
-        return fetch(url).then(function(r) { return r.json(); });
-      }));
-
-      if (!map.hasLayer(windyToggleLayer)) return;
-
-      const uGrid = Array.from({ length: rows }, function() { return Array(cols).fill(null); });
-      const vGrid = Array.from({ length: rows }, function() { return Array(cols).fill(null); });
-
-      results.forEach(function(data, chunkIdx) {
+        const res = await fetch(url);
+        const data = await res.json();
         const items = Array.isArray(data) ? data : [data];
+
         items.forEach(function(pt, itemIdx) {
-          const meta = chunks[chunkIdx][itemIdx];
+          const meta = ch[itemIdx];
           if (!meta || !pt || !pt.current) return;
           const vel = pt.current.ocean_current_velocity;
           const dir = pt.current.ocean_current_direction;
           if (vel === null || vel === undefined || dir === null || dir === undefined) return;
 
-          // Meteorological/Oceanographic convention: direction is where current flows TOWARD (degrees clockwise from North)
           const rad = (dir * Math.PI) / 180;
           uGrid[meta.r][meta.c] = vel * Math.sin(rad);
           vGrid[meta.r][meta.c] = vel * Math.cos(rad);
+          waterPoints++;
         });
-      });
+      }
 
       currentGrid = { rows: rows, cols: cols, s: s, n: n, w: w, e: e, uGrid: uGrid, vGrid: vGrid };
       if (particles.length === 0) initParticles();
+      statusEl.innerHTML = '<b>Ocean Surface Currents (kt)</b> &bull; ' + waterPoints + ' pts';
     } catch (err) {
       console.warn('Windy current field error:', err);
+      statusEl.innerHTML = '<b>Currents API Rate-Limited — Pan to Retry</b>';
     }
   }
 
@@ -375,7 +386,7 @@
   map.on('moveend', function() {
     if (map.hasLayer(windyToggleLayer)) {
       clearTimeout(fetchTimer);
-      fetchTimer = setTimeout(fetchCurrentField, 300);
+      fetchTimer = setTimeout(fetchCurrentField, 350);
     }
   });
 
