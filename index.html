@@ -644,9 +644,53 @@
     });
   }
 
+  // Approximate land polygons for South Asia / Arabian Sea / Bay of Bengal so ships route around peninsulas & Sri Lanka
+  const DEFAULT_LAND_POLYGONS = [
+    // Mainland India & Deccan peninsula
+    {
+      type: 'Feature',
+      properties: { kind: 'land', name: 'India Mainland' },
+      geometry: {
+        type: 'Polygon',
+        coordinates: [[
+          [68.2, 23.6], [70.2, 20.8], [72.8, 19.0], [74.6, 13.0], [77.5, 8.1],
+          [79.8, 9.3], [80.3, 13.1], [82.3, 16.5], [85.8, 19.8], [88.5, 21.7],
+          [91.8, 22.2], [91.5, 26.8], [84.0, 27.6], [77.0, 30.5], [70.5, 27.5],
+          [68.2, 23.6]
+        ]]
+      }
+    },
+    // Sri Lanka
+    {
+      type: 'Feature',
+      properties: { kind: 'land', name: 'Sri Lanka' },
+      geometry: {
+        type: 'Polygon',
+        coordinates: [[
+          [79.7, 9.6], [81.8, 6.8], [80.5, 5.9], [79.8, 7.2], [79.7, 9.6]
+        ]]
+      }
+    },
+    // Arabian Peninsula (Oman / UAE / Saudi / Yemen)
+    {
+      type: 'Feature',
+      properties: { kind: 'land', name: 'Arabian Peninsula' },
+      geometry: {
+        type: 'Polygon',
+        coordinates: [[
+          [51.5, 24.3], [56.3, 26.0], [59.8, 20.5], [55.2, 17.0], [45.0, 12.6],
+          [43.2, 13.5], [47.0, 22.0], [51.5, 24.3]
+        ]]
+      }
+    }
+  ];
+
+  function allLandPolygons() {
+    return DEFAULT_LAND_POLYGONS.concat(getLandPolygons());
+  }
+
   function isPointInLand(lat, lng) {
-    const lands = getLandPolygons();
-    if (lands.length === 0) return false;
+    const lands = allLandPolygons();
     const pt = turf.point([lng, lat]);
     return lands.some(function(f) {
       try { return turf.booleanPointInPolygon(pt, f); } catch (e) { return false; }
@@ -654,12 +698,21 @@
   }
 
   function segmentCrossesLand(a, b) {
-    const lands = getLandPolygons();
-    if (lands.length === 0) return false;
+    const lands = allLandPolygons();
     const line = turf.lineString([[a.lng, a.lat], [b.lng, b.lat]]);
-    return lands.some(function(f) {
+    const crosses = lands.some(function(f) {
       try { return turf.booleanIntersects(line, f); } catch (e) { return false; }
     });
+    if (crosses) return true;
+    // Also sample intermediate points along leg in case a polygon is small or narrow
+    const steps = 12;
+    for (let s = 1; s < steps; s++) {
+      const t = s / steps;
+      const lat = a.lat + (b.lat - a.lat) * t;
+      const lng = a.lng + (b.lng - a.lng) * t;
+      if (isPointInLand(lat, lng)) return true;
+    }
+    return false;
   }
 
   function isXteClearOfLand(wpA, wpB, xteNM) {
@@ -706,9 +759,9 @@
   }
 
   function computeOptimalLegPath(startWp, endWp, options) {
-    const gridSize = 24;
     const directDist = turf.distance(turf.point([startWp.lng, startWp.lat]), turf.point([endWp.lng, endWp.lat]), { units: 'nauticalmiles' });
-    const padDeg = Math.max(0.8, Math.min(4.0, (directDist / 60) * 0.35));
+    const gridSize = directDist > 700 ? 38 : 28;
+    const padDeg = Math.max(1.5, Math.min(8.0, (directDist / 120) * 0.6));
 
     const minLat = Math.min(startWp.lat, endWp.lat) - padDeg;
     const maxLat = Math.max(startWp.lat, endWp.lat) + padDeg;
@@ -781,7 +834,7 @@
               for (let m = i; m < j; m++) {
                 chainCost += computePenalizedLegCost(raw[m], raw[m + 1], options.objective, options.vesselSpeed, options.trafficWeight, options.weatherWeight);
               }
-              if (directCost <= chainCost * 1.03) {
+              if (isFinite(directCost) && directCost <= chainCost * 1.02) {
                 farthest = j;
                 break;
               }
@@ -790,7 +843,7 @@
           smoothed.push(raw[farthest]);
           i = farthest;
         }
-        return smoothed;
+        return smoothed.length >= 2 ? smoothed : raw;
       }
 
       const currPt = (curr.r === start.r && curr.c === start.c) ? startWp : toPoint(curr.r, curr.c);
@@ -915,7 +968,10 @@
     });
 
     renderAll();
-    statusEl.textContent = 'Optimized (' + opts.objective.toUpperCase() + ') across ' + (waypoints.length - 1) + ' leg(s).';
+    if (waypoints.length > 0) {
+      map.fitBounds(L.latLngBounds(waypoints.map(function(w) { return [w.lat, w.lng]; })), { padding: [50, 50] });
+    }
+    statusEl.textContent = 'Optimized (' + opts.objective.toUpperCase() + ') into ' + waypoints.length + ' WPs (' + (waypoints.length - 1) + ' legs).';
   }
 
   function runMultiStopAndLegOpt() {
