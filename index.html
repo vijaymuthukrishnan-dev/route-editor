@@ -1,0 +1,245 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>OpenSeaMap ECDIS Route & Waypoint Editor</title>
+  <link rel="stylesheet" href="https://unpkg.com" />
+  <script src="https://unpkg.com"></script>
+  <script src="https://unpkg.com"></script>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: system-ui, -apple-system, sans-serif; }
+    body { display: flex; height: 100vh; overflow: hidden; background: #0f172a; color: #f8fafc; }
+    #sidebar { width: 390px; background: #1e293b; border-right: 1px solid #334155; display: flex; flex-direction: column; z-index: 1000; }
+    .header { padding: 14px 16px; background: #0f172a; border-bottom: 1px solid #334155; }
+    .header h1 { font-size: 16px; font-weight: 700; color: #38bdf8; }
+    .header p { font-size: 12px; color: #94a3b8; margin-top: 2px; }
+    .toolbar { display: flex; flex-wrap: wrap; gap: 6px; padding: 10px 16px; background: #1e293b; border-bottom: 1px solid #334155; }
+    button, select, input[type="number"], input[type="text"] {
+      background: #334155; color: #f8fafc; border: 1px solid #475569; border-radius: 4px; padding: 5px 8px; font-size: 12px; cursor: pointer;
+    }
+    button:hover { background: #475569; }
+    button.primary { background: #0284c7; border-color: #0369a1; font-weight: 600; }
+    button.primary:hover { background: #0369a1; }
+    button:disabled { opacity: 0.4; cursor: not-allowed; }
+    .controls-grid { padding: 10px 16px; border-bottom: 1px solid #334155; display: grid; grid-template-columns: 1fr 1fr; gap: 8px; font-size: 12px; }
+    .controls-grid label { display: flex; flex-direction: column; gap: 3px; color: #cbd5e1; }
+    .stats-bar { padding: 8px 16px; background: #0f172a; font-size: 12px; display: flex; justify-content: space-between; border-bottom: 1px solid #334155; color: #38bdf8; font-weight: 600; }
+    #wp-list { flex: 1; overflow-y: auto; padding: 10px 16px; display: flex; flex-direction: column; gap: 8px; }
+    .wp-card { background: #0f172a; border: 1px solid #334155; border-radius: 6px; padding: 8px 10px; font-size: 12px; }
+    .wp-card-top { display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; }
+    .wp-card-top input { width: 130px; font-weight: 600; background: #1e293b; }
+    .leg-info { margin-top: 6px; padding-top: 6px; border-top: 1px dashed #334155; display: flex; justify-content: space-between; align-items: center; color: #94a3b8; font-size: 11px; }
+    .leg-badge { padding: 2px 6px; border-radius: 3px; font-weight: 700; cursor: pointer; }
+    .leg-badge.RL { background: #065f46; color: #6ee7b7; }
+    .leg-badge.GC { background: #7c2d12; color: #fdba74; }
+    .io-bar { padding: 10px 16px; background: #0f172a; border-top: 1px solid #334155; display: flex; flex-direction: column; gap: 6px; }
+    .io-row { display: flex; gap: 6px; }
+    .io-row button, .io-row label.file-btn { flex: 1; text-align: center; background: #334155; border: 1px solid #475569; border-radius: 4px; padding: 6px; font-size: 12px; cursor: pointer; }
+    .io-row label.file-btn:hover { background: #475569; }
+    #map { flex: 1; height: 100%; }
+    .leg-label-icon { background: rgba(15, 23, 42, 0.88); border: 1px solid #475569; color: #f8fafc; padding: 2px 5px; border-radius: 4px; font-size: 11px; white-space: nowrap; text-align: center; }
+  </style>
+</head>
+<body>
+
+<div id="sidebar">
+  <div class="header">
+    <h1>OpenSeaMap Route & Waypoint Editor</h1>
+    <p>Click map to add • Drag node to move • Drag midpoint to split • Right-click node to delete</p>
+  </div>
+
+  <div class="toolbar">
+    <button id="btn-undo" onclick="undo()" disabled>↩ Undo</button>
+    <button id="btn-redo" onclick="redo()" disabled>↪ Redo</button>
+    <button onclick="clearRoute()" style="margin-left:auto; color:#fca5a5;">Clear All</button>
+  </div>
+
+  <div class="controls-grid">
+    <label>Default Leg Mode
+      <select id="default-mode">
+        <option value="RL">Rhumb Line (RL)</option>
+        <option value="GC">Great Circle (GC)</option>
+      </select>
+    </label>
+    <label>Default XTE Corridor (NM)
+      <input type="number" id="default-xte" value="0.5" min="0" max="50" step="0.1" onchange="applyGlobalXTE(this.value)" />
+    </label>
+    <label style="grid-column: span 2;">Route Name
+      <input type="text" id="route-name" value="Voyage_Plan_01" />
+    </label>
+  </div>
+
+  <div class="stats-bar">
+    <span id="stat-wps">Waypoints: 0</span>
+    <span id="stat-dist">Total Distance: 0.00 NM</span>
+  </div>
+
+  <div id="wp-list"></div>
+
+  <div class="io-bar">
+    <div class="io-row">
+      <button class="primary" onclick="exportRTZ()">Export .RTZ</button>
+      <button class="primary" onclick="exportGPX()">Export .GPX</button>
+      <button class="primary" onclick="exportCSV()">Export .CSV</button>
+    </div>
+    <div class="io-row">
+      <label class="file-btn">
+        📂 Import .RTZ / .GPX / .CSV
+        <input type="file" id="file-import" accept=".rtz,.gpx,.csv,.xml" style="display:none" onchange="handleFileImport(event)" />
+      </label>
+    </div>
+  </div>
+</div>
+
+<div id="map"></div>
+
+<script>
+  // ==========================================
+  // 1. MAP & OPENSEAMAP + AIS DENSITY LAYERS
+  // ==========================================
+  const osmBase = L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+    attribution: '© OpenStreetMap contributors'
+  });
+
+  const cartoDark = L.tileLayer('https://{s}about:sanitized{z}/{x}/{y}{r}.png', {
+    attribution: '© OpenStreetMap, © CARTO'
+  });
+
+  const openSeaMap = L.tileLayer('https://openseamap.org{z}/{x}/{y}.png', {
+    attribution: '© OpenSeaMap contributors'
+  });
+
+  // Global Maritime Traffic Density Service (Open AIS Heatmap WMS)
+  const aisDensityLayer = L.tileLayer.wms('https://maplarge.com', {
+    layers: 'ais:density',
+    format: 'image/png',
+    transparent: true,
+    opacity: 0.65,
+    attribution: 'AIS Density © GMTDS'
+  });
+
+  const map = L.map('map', {
+    center: [12.97, 74.80], // Arabian Sea / Indian Coast default
+    zoom: 6,
+    layers: [osmBase, openSeaMap]
+  });
+
+  L.control.layers(
+    { 'OpenStreetMap': osmBase, 'Dark Nautical': cartoDark },
+    { 'OpenSeaMap Seamarks': openSeaMap, 'AIS Traffic Density': aisDensityLayer }
+  ).addTo(map);
+
+  // ==========================================
+  // 2. STATE & UNDO/REDO HISTORY STACK
+  // ==========================================
+  // Waypoint schema: { id, name, lat, lng, legType: 'RL'|'GC', xtePort: number, xteStbd: number }
+  let waypoints = [];
+  let historyStack = [];
+  let redoStack = [];
+  let activeDragIndex = null;
+
+  const xteLayer = L.layerGroup().addTo(map);
+  const routeLayer = L.layerGroup().addTo(map);
+  const labelLayer = L.layerGroup().addTo(map);
+  const handlesLayer = L.layerGroup().addTo(map);
+
+  function saveSnapshot() {
+    historyStack.push(JSON.stringify(waypoints));
+    if (historyStack.length > 50) historyStack.shift();
+    redoStack = [];
+    updateHistoryButtons();
+  }
+
+  function undo() {
+    if (historyStack.length === 0) return;
+    redoStack.push(JSON.stringify(waypoints));
+    waypoints = JSON.parse(historyStack.pop());
+    updateHistoryButtons();
+    renderAll();
+  }
+
+  function redo() {
+    if (redoStack.length === 0) return;
+    historyStack.push(JSON.stringify(waypoints));
+    waypoints = JSON.parse(redoStack.pop());
+    updateHistoryButtons();
+    renderAll();
+  }
+
+  function updateHistoryButtons() {
+    document.getElementById('btn-undo').disabled = historyStack.length === 0;
+    document.getElementById('btn-redo').disabled = redoStack.length === 0;
+  }
+
+  document.addEventListener('keydown', (e) => {
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); undo(); }
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'y') { e.preventDefault(); redo(); }
+  });
+
+  // ==========================================
+  // 3. MAP INTERACTIONS (ADD, DRAG, SPLIT, DELETE)
+  // ==========================================
+  map.on('click', (e) => {
+    if (activeDragIndex !== null) return;
+    saveSnapshot();
+    const defaultMode = document.getElementById('default-mode').value;
+    const defaultXte = parseFloat(document.getElementById('default-xte').value) || 0;
+    waypoints.push({
+      id: crypto.randomUUID(),
+      name: `WP${String(waypoints.length + 1).padStart(3, '0')}`,
+      lat: e.latlng.lat,
+      lng: e.latlng.lng,
+      legType: defaultMode,
+      xtePort: defaultXte,
+      xteStbd: defaultXte
+    });
+    renderAll();
+  });
+
+  map.on('mousemove', (e) => {
+    if (activeDragIndex === null) return;
+    waypoints[activeDragIndex].lat = e.latlng.lat;
+    waypoints[activeDragIndex].lng = e.latlng.lng;
+    renderAll(false); // Skip sidebar rebuild at 60fps during drag
+  });
+
+  map.on('mouseup', () => {
+    if (activeDragIndex === null) return;
+    activeDragIndex = null;
+    map.dragging.enable();
+    map.getContainer().style.cursor = '';
+    renderSidebar();
+  });
+
+  function deleteWaypoint(index) {
+    saveSnapshot();
+    waypoints.splice(index, 1);
+    renderAll();
+  }
+
+  function toggleLegMode(index) {
+    saveSnapshot();
+    waypoints[index].legType = waypoints[index].legType === 'RL' ? 'GC' : 'RL';
+    renderAll();
+  }
+
+  function applyGlobalXTE(val) {
+    const num = parseFloat(val) || 0;
+    saveSnapshot();
+    waypoints.forEach(wp => { wp.xtePort = num; wp.xteStbd = num; });
+    renderAll();
+  }
+
+  function clearRoute() {
+    if (waypoints.length === 0) return;
+    saveSnapshot();
+    waypoints = [];
+    renderAll();
+  }
+
+  // ==========================================
+  // 4. GEOMETRY ENGINE (RHUMB, GREAT CIRCLE, XTE)
+  // ==========================================
+  function computeLegGeometry(wpA, wpB) {
+    const fromPt = turf.point([wpA.lng, wpA.lat]);
