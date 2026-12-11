@@ -644,19 +644,25 @@
     });
   }
 
-  // Approximate land polygons for South Asia / Arabian Sea / Bay of Bengal so ships route around peninsulas & Sri Lanka
+  // Detailed coastline polygons for India, Sri Lanka & Arabian Peninsula (with coastal clearance)
   const DEFAULT_LAND_POLYGONS = [
-    // Mainland India & Deccan peninsula
+    // Mainland India & Deccan peninsula (accurate west & east coast vertices)
     {
       type: 'Feature',
       properties: { kind: 'land', name: 'India Mainland' },
       geometry: {
         type: 'Polygon',
         coordinates: [[
-          [68.2, 23.6], [70.2, 20.8], [72.8, 19.0], [74.6, 13.0], [77.5, 8.1],
-          [79.8, 9.3], [80.3, 13.1], [82.3, 16.5], [85.8, 19.8], [88.5, 21.7],
-          [91.8, 22.2], [91.5, 26.8], [84.0, 27.6], [77.0, 30.5], [70.5, 27.5],
-          [68.2, 23.6]
+          [68.1, 23.7], [68.9, 22.4], [69.0, 22.1], [70.1, 20.9], [70.8, 20.7],
+          [72.6, 21.1], [72.7, 19.5], [72.82, 18.92], [73.0, 17.8], [73.3, 16.5],
+          [73.75, 15.4], [74.1, 14.8], [74.45, 13.9], [74.78, 12.92], [74.98, 12.45],
+          [75.35, 11.85], [75.75, 11.25], [75.95, 10.75], [76.22, 9.97], [76.38, 9.48],
+          [76.58, 8.88], [76.95, 8.48], [77.54, 8.08], [77.95, 8.35], [78.15, 8.80],
+          [78.90, 9.28], [79.40, 9.28], [79.85, 10.30], [79.85, 11.25], [79.83, 11.95],
+          [80.28, 13.08], [80.18, 14.50], [80.15, 15.50], [80.85, 15.85], [81.65, 16.50],
+          [82.30, 16.95], [83.22, 17.68], [84.15, 18.30], [84.90, 19.25], [85.82, 19.80],
+          [86.75, 20.45], [87.05, 21.45], [88.15, 21.65], [89.05, 21.75], [91.80, 22.25],
+          [91.50, 26.80], [84.00, 27.60], [77.00, 30.50], [70.50, 27.50], [68.1, 23.7]
         ]]
       }
     },
@@ -667,19 +673,22 @@
       geometry: {
         type: 'Polygon',
         coordinates: [[
-          [79.7, 9.6], [81.8, 6.8], [80.5, 5.9], [79.8, 7.2], [79.7, 9.6]
+          [79.70, 9.80], [80.25, 9.65], [81.25, 8.55], [81.85, 7.40], [81.75, 6.75],
+          [80.60, 5.92], [80.15, 6.10], [79.85, 6.95], [79.78, 8.05], [79.70, 9.80]
         ]]
       }
     },
-    // Arabian Peninsula (Oman / UAE / Saudi / Yemen)
+    // Arabian Peninsula (UAE / Oman / Yemen / Saudi)
     {
       type: 'Feature',
       properties: { kind: 'land', name: 'Arabian Peninsula' },
       geometry: {
         type: 'Polygon',
         coordinates: [[
-          [51.5, 24.3], [56.3, 26.0], [59.8, 20.5], [55.2, 17.0], [45.0, 12.6],
-          [43.2, 13.5], [47.0, 22.0], [51.5, 24.3]
+          [51.50, 24.30], [54.40, 24.50], [55.15, 25.05], [56.25, 26.15], [56.45, 25.60],
+          [56.35, 24.80], [58.55, 23.62], [59.82, 22.55], [59.55, 21.50], [58.20, 20.20],
+          [57.65, 18.95], [55.30, 17.02], [54.05, 16.95], [52.20, 15.65], [49.15, 14.52],
+          [45.05, 12.75], [43.30, 12.65], [43.20, 13.80], [47.00, 22.00], [51.50, 24.30]
         ]]
       }
     }
@@ -760,8 +769,8 @@
 
   function computeOptimalLegPath(startWp, endWp, options) {
     const directDist = turf.distance(turf.point([startWp.lng, startWp.lat]), turf.point([endWp.lng, endWp.lat]), { units: 'nauticalmiles' });
-    const gridSize = directDist > 700 ? 38 : 28;
-    const padDeg = Math.max(1.5, Math.min(8.0, (directDist / 120) * 0.6));
+    const gridSize = directDist > 700 ? 44 : 36;
+    const padDeg = Math.max(1.2, Math.min(8.5, (directDist / 100) * 0.65));
 
     const minLat = Math.min(startWp.lat, endWp.lat) - padDeg;
     const maxLat = Math.max(startWp.lat, endWp.lat) + padDeg;
@@ -787,17 +796,38 @@
       };
     }
 
-    const start = toCell(startWp.lat, startWp.lng);
-    const goal = toCell(endWp.lat, endWp.lng);
-    const key = function(r, c) { return r + ',' + c; };
-
     const blocked = Array.from({ length: gridSize }, function(_, r) {
       return Array.from({ length: gridSize }, function(_, c) {
-        if ((r === start.r && c === start.c) || (r === goal.r && c === goal.c)) return false;
         const p = toPoint(r, c);
         return isPointInLand(p.lat, p.lng);
       });
     });
+
+    function nearestSeaCell(wp) {
+      const base = toCell(wp.lat, wp.lng);
+      if (!blocked[base.r][base.c]) return base;
+      let best = base;
+      let bestDist = Infinity;
+      for (let r = 0; r < gridSize; r++) {
+        for (let c = 0; c < gridSize; c++) {
+          if (!blocked[r][c]) {
+            const p = toPoint(r, c);
+            const d = Math.hypot(p.lat - wp.lat, p.lng - wp.lng);
+            if (d < bestDist) {
+              bestDist = d;
+              best = { r: r, c: c };
+            }
+          }
+        }
+      }
+      return best;
+    }
+
+    const start = nearestSeaCell(startWp);
+    const goal = nearestSeaCell(endWp);
+    blocked[start.r][start.c] = false;
+    blocked[goal.r][goal.c] = false;
+    const key = function(r, c) { return r + ',' + c; };
 
     const open = [{ r: start.r, c: start.c, f: 0 }];
     const cameFrom = new Map();
@@ -810,29 +840,26 @@
       const cKey = key(curr.r, curr.c);
 
       if (curr.r === goal.r && curr.c === goal.c) {
-        const raw = [startWp];
-        const chain = [];
+        const seaChain = [];
         let trace = cKey;
-        while (cameFrom.has(trace)) {
+        while (trace) {
           const parts = trace.split(',').map(Number);
-          if (!(parts[0] === goal.r && parts[1] === goal.c)) {
-            chain.push(toPoint(parts[0], parts[1]));
-          }
+          seaChain.push(toPoint(parts[0], parts[1]));
           trace = cameFrom.get(trace);
         }
-        chain.reverse().forEach(function(p) { raw.push(p); });
-        raw.push(endWp);
+        seaChain.reverse();
 
-        const smoothed = [raw[0]];
+        // Smooth only across the open-sea waypoints (keeping harbor approach/departure legs intact)
+        const smoothedSea = [seaChain[0]];
         let i = 0;
-        while (i < raw.length - 1) {
+        while (i < seaChain.length - 1) {
           let farthest = i + 1;
-          for (let j = raw.length - 1; j > i + 1; j--) {
-            if (!segmentCrossesLand(raw[i], raw[j])) {
-              const directCost = computePenalizedLegCost(raw[i], raw[j], options.objective, options.vesselSpeed, options.trafficWeight, options.weatherWeight);
+          for (let j = seaChain.length - 1; j > i + 1; j--) {
+            if (!segmentCrossesLand(seaChain[i], seaChain[j])) {
+              const directCost = computePenalizedLegCost(seaChain[i], seaChain[j], options.objective, options.vesselSpeed, options.trafficWeight, options.weatherWeight);
               let chainCost = 0;
               for (let m = i; m < j; m++) {
-                chainCost += computePenalizedLegCost(raw[m], raw[m + 1], options.objective, options.vesselSpeed, options.trafficWeight, options.weatherWeight);
+                chainCost += computePenalizedLegCost(seaChain[m], seaChain[m + 1], options.objective, options.vesselSpeed, options.trafficWeight, options.weatherWeight);
               }
               if (isFinite(directCost) && directCost <= chainCost * 1.02) {
                 farthest = j;
@@ -840,20 +867,30 @@
               }
             }
           }
-          smoothed.push(raw[farthest]);
+          smoothedSea.push(seaChain[farthest]);
           i = farthest;
         }
-        return smoothed.length >= 2 ? smoothed : raw;
+
+        const fullRoute = [startWp];
+        smoothedSea.forEach(function(pt) {
+          const dStart = turf.distance(turf.point([startWp.lng, startWp.lat]), turf.point([pt.lng, pt.lat]), { units: 'nauticalmiles' });
+          const dEnd = turf.distance(turf.point([endWp.lng, endWp.lat]), turf.point([pt.lng, pt.lat]), { units: 'nauticalmiles' });
+          if (dStart > 4 && dEnd > 4) {
+            fullRoute.push(pt);
+          }
+        });
+        fullRoute.push(endWp);
+        return fullRoute;
       }
 
-      const currPt = (curr.r === start.r && curr.c === start.c) ? startWp : toPoint(curr.r, curr.c);
+      const currPt = toPoint(curr.r, curr.c);
 
       for (let d = 0; d < dirs.length; d++) {
         const nr = curr.r + dirs[d][0];
         const nc = curr.c + dirs[d][1];
         if (nr < 0 || nr >= gridSize || nc < 0 || nc >= gridSize || blocked[nr][nc]) continue;
 
-        const nextPt = (nr === goal.r && nc === goal.c) ? endWp : toPoint(nr, nc);
+        const nextPt = toPoint(nr, nc);
         const edgeCost = computePenalizedLegCost(currPt, nextPt, options.objective, options.vesselSpeed, options.trafficWeight, options.weatherWeight);
         if (!isFinite(edgeCost)) continue;
 
@@ -862,7 +899,8 @@
         if (tentativeG < (gScore.get(nKey) ?? Infinity)) {
           cameFrom.set(nKey, cKey);
           gScore.set(nKey, tentativeG);
-          const remDist = turf.distance(turf.point([nextPt.lng, nextPt.lat]), turf.point([endWp.lng, endWp.lat]), { units: 'nauticalmiles' });
+          const goalPt = toPoint(goal.r, goal.c);
+          const remDist = turf.distance(turf.point([nextPt.lng, nextPt.lat]), turf.point([goalPt.lng, goalPt.lat]), { units: 'nauticalmiles' });
           const h = options.objective === 'distance' ? remDist : (remDist / (options.vesselSpeed + 2.5));
           open.push({ r: nr, c: nc, f: tentativeG + h });
         }
