@@ -4,13 +4,14 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>OpenSeaMap ECDIS Route & Waypoint Editor</title>
-  <link rel="stylesheet" href="https://unpkg.com" />
-  <script src="https://unpkg.com"></script>
-  <script src="https://unpkg.com"></script>
+  <link rel="stylesheet" href="https://jsdelivr.net" />
+  <script src="https://jsdelivr.net"></script>
+  <script src="https://jsdelivr.net"></script>
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; font-family: system-ui, -apple-system, sans-serif; }
-    body { display: flex; height: 100vh; overflow: hidden; background: #0f172a; color: #f8fafc; }
-    #sidebar { width: 390px; background: #1e293b; border-right: 1px solid #334155; display: flex; flex-direction: column; z-index: 1000; }
+    html, body { width: 100%; height: 100%; overflow: hidden; background: #0f172a; color: #f8fafc; }
+    body { display: flex; }
+    #sidebar { width: 390px; height: 100vh; background: #1e293b; border-right: 1px solid #334155; display: flex; flex-direction: column; z-index: 1000; flex-shrink: 0; }
     .header { padding: 14px 16px; background: #0f172a; border-bottom: 1px solid #334155; }
     .header h1 { font-size: 16px; font-weight: 700; color: #38bdf8; }
     .header p { font-size: 12px; color: #94a3b8; margin-top: 2px; }
@@ -37,7 +38,7 @@
     .io-row { display: flex; gap: 6px; }
     .io-row button, .io-row label.file-btn { flex: 1; text-align: center; background: #334155; border: 1px solid #475569; border-radius: 4px; padding: 6px; font-size: 12px; cursor: pointer; }
     .io-row label.file-btn:hover { background: #475569; }
-    #map { flex: 1; height: 100%; }
+    #map { flex: 1; height: 100vh; width: calc(100vw - 390px); background: #1e293b; }
     .leg-label-icon { background: rgba(15, 23, 42, 0.88); border: 1px solid #475569; color: #f8fafc; padding: 2px 5px; border-radius: 4px; font-size: 11px; white-space: nowrap; text-align: center; }
   </style>
 </head>
@@ -95,54 +96,87 @@
 <div id="map"></div>
 
 <script>
-  // ==========================================
-  // 1. MAP & OPENSEAMAP + AIS DENSITY LAYERS
-  // ==========================================
-  const osmBase = L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
-    attribution: '© OpenStreetMap contributors'
+  window.addEventListener('DOMContentLoaded', () => {
+    if (typeof L === 'undefined') {
+      document.getElementById('map').innerHTML = '<div style="padding:24px;color:#fca5a5;">Map library blocked by browser extension or offline connection. Please disable ad/script blockers for this page and reload.</div>';
+      return;
+    }
+
+    const osmBase = L.tileLayer('https://openstreetmap.org{z}/{x}/{y}.png', {
+      attribution: '© OpenStreetMap contributors'
+    });
+
+    const cartoDark = L.tileLayer('https://{s}about:sanitized{z}/{x}/{y}{r}.png', {
+      attribution: '© OpenStreetMap, © CARTO'
+    });
+
+    const openSeaMap = L.tileLayer('https://openseamap.org{z}/{x}/{y}.png', {
+      attribution: '© OpenSeaMap contributors'
+    });
+
+    const aisDensityLayer = L.tileLayer.wms('https://maplarge.com', {
+      layers: 'ais:density',
+      format: 'image/png',
+      transparent: true,
+      opacity: 0.65,
+      attribution: 'AIS Density © GMTDS'
+    });
+
+    window.map = L.map('map', {
+      center: [12.97, 74.80],
+      zoom: 6,
+      layers: [osmBase, openSeaMap]
+    });
+
+    setTimeout(() => map.invalidateSize(), 200);
+
+    L.control.layers(
+      { 'OpenStreetMap': osmBase, 'Dark Nautical': cartoDark },
+      { 'OpenSeaMap Seamarks': openSeaMap, 'AIS Traffic Density': aisDensityLayer }
+    ).addTo(map);
+
+    window.xteLayer = L.layerGroup().addTo(map);
+    window.routeLayer = L.layerGroup().addTo(map);
+    window.labelLayer = L.layerGroup().addTo(map);
+    window.handlesLayer = L.layerGroup().addTo(map);
+
+    map.on('click', (e) => {
+      if (activeDragIndex !== null) return;
+      saveSnapshot();
+      const defaultMode = document.getElementById('default-mode').value;
+      const defaultXte = parseFloat(document.getElementById('default-xte').value) || 0;
+      waypoints.push({
+        id: crypto.randomUUID(),
+        name: `WP${String(waypoints.length + 1).padStart(3, '0')}`,
+        lat: e.latlng.lat,
+        lng: e.latlng.lng,
+        legType: defaultMode,
+        xtePort: defaultXte,
+        xteStbd: defaultXte
+      });
+      renderAll();
+    });
+
+    map.on('mousemove', (e) => {
+      if (activeDragIndex === null) return;
+      waypoints[activeDragIndex].lat = e.latlng.lat;
+      waypoints[activeDragIndex].lng = e.latlng.lng;
+      renderAll(false);
+    });
+
+    map.on('mouseup', () => {
+      if (activeDragIndex === null) return;
+      activeDragIndex = null;
+      map.dragging.enable();
+      map.getContainer().style.cursor = '';
+      renderSidebar();
+    });
   });
 
-  const cartoDark = L.tileLayer('https://{s}about:sanitized{z}/{x}/{y}{r}.png', {
-    attribution: '© OpenStreetMap, © CARTO'
-  });
-
-  const openSeaMap = L.tileLayer('https://openseamap.org{z}/{x}/{y}.png', {
-    attribution: '© OpenSeaMap contributors'
-  });
-
-  // Global Maritime Traffic Density Service (Open AIS Heatmap WMS)
-  const aisDensityLayer = L.tileLayer.wms('https://maplarge.com', {
-    layers: 'ais:density',
-    format: 'image/png',
-    transparent: true,
-    opacity: 0.65,
-    attribution: 'AIS Density © GMTDS'
-  });
-
-  const map = L.map('map', {
-    center: [12.97, 74.80], // Arabian Sea / Indian Coast default
-    zoom: 6,
-    layers: [osmBase, openSeaMap]
-  });
-
-  L.control.layers(
-    { 'OpenStreetMap': osmBase, 'Dark Nautical': cartoDark },
-    { 'OpenSeaMap Seamarks': openSeaMap, 'AIS Traffic Density': aisDensityLayer }
-  ).addTo(map);
-
-  // ==========================================
-  // 2. STATE & UNDO/REDO HISTORY STACK
-  // ==========================================
-  // Waypoint schema: { id, name, lat, lng, legType: 'RL'|'GC', xtePort: number, xteStbd: number }
   let waypoints = [];
   let historyStack = [];
   let redoStack = [];
   let activeDragIndex = null;
-
-  const xteLayer = L.layerGroup().addTo(map);
-  const routeLayer = L.layerGroup().addTo(map);
-  const labelLayer = L.layerGroup().addTo(map);
-  const handlesLayer = L.layerGroup().addTo(map);
 
   function saveSnapshot() {
     historyStack.push(JSON.stringify(waypoints));
@@ -177,41 +211,6 @@
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'y') { e.preventDefault(); redo(); }
   });
 
-  // ==========================================
-  // 3. MAP INTERACTIONS (ADD, DRAG, SPLIT, DELETE)
-  // ==========================================
-  map.on('click', (e) => {
-    if (activeDragIndex !== null) return;
-    saveSnapshot();
-    const defaultMode = document.getElementById('default-mode').value;
-    const defaultXte = parseFloat(document.getElementById('default-xte').value) || 0;
-    waypoints.push({
-      id: crypto.randomUUID(),
-      name: `WP${String(waypoints.length + 1).padStart(3, '0')}`,
-      lat: e.latlng.lat,
-      lng: e.latlng.lng,
-      legType: defaultMode,
-      xtePort: defaultXte,
-      xteStbd: defaultXte
-    });
-    renderAll();
-  });
-
-  map.on('mousemove', (e) => {
-    if (activeDragIndex === null) return;
-    waypoints[activeDragIndex].lat = e.latlng.lat;
-    waypoints[activeDragIndex].lng = e.latlng.lng;
-    renderAll(false); // Skip sidebar rebuild at 60fps during drag
-  });
-
-  map.on('mouseup', () => {
-    if (activeDragIndex === null) return;
-    activeDragIndex = null;
-    map.dragging.enable();
-    map.getContainer().style.cursor = '';
-    renderSidebar();
-  });
-
   function deleteWaypoint(index) {
     saveSnapshot();
     waypoints.splice(index, 1);
@@ -238,8 +237,11 @@
     renderAll();
   }
 
-  // ==========================================
-  // 4. GEOMETRY ENGINE (RHUMB, GREAT CIRCLE, XTE)
-  // ==========================================
   function computeLegGeometry(wpA, wpB) {
     const fromPt = turf.point([wpA.lng, wpA.lat]);
+    const toPt = turf.point([wpB.lng, wpB.lat]);
+    const mode = wpB.legType || 'RL';
+
+    let coords = [];
+    let distNM = 0;
+    let initBearing = 0;
