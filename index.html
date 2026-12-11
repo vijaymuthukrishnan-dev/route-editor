@@ -40,7 +40,7 @@
     .io-row label.file-btn:hover { background: #475569; }
     #map { flex: 1; height: 100vh; width: calc(100vw - 390px); background: #1e293b; }
     .leg-label-icon { background: rgba(15, 23, 42, 0.88); border: 1px solid #475569; color: #f8fafc; padding: 2px 5px; border-radius: 4px; font-size: 11px; white-space: nowrap; text-align: center; }
-    .current-arrow { pointer-events: none; text-align: center; line-height: 1; font-weight: bold; text-shadow: 0 0 3px rgba(0,0,0,0.85); }
+    .current-arrow { text-align: center; line-height: 1; }
   </style>
 </head>
 <body>
@@ -117,28 +117,28 @@
     attribution: 'AIS Density &copy; GMTDS'
   });
 
-  // Live Open-Meteo Marine Ocean Surface Currents Layer (Vector Arrows + Knots)
+  // Live Open-Meteo Marine Ocean Surface Currents Layer (Chunked & SVG Arrows)
   const oceanCurrentsGroup = L.layerGroup();
   let currentFetchTimer = null;
 
   function getCurrentColor(knots) {
-    if (knots < 0.5) return '#38bdf8';   // Light cyan (0 - 0.5 kt)
-    if (knots < 1.0) return '#34d399';   // Emerald green (0.5 - 1.0 kt)
-    if (knots < 1.8) return '#facc15';   // Yellow (1.0 - 1.8 kt)
-    if (knots < 2.5) return '#fb923c';   // Orange (1.8 - 2.5 kt)
-    return '#f87171';                    // Red (> 2.5 kt)
+    if (knots < 0.4) return '#0284c7';   // Deep Sky Blue
+    if (knots < 0.8) return '#059669';   // Emerald Green
+    if (knots < 1.4) return '#d97706';   // Amber
+    if (knots < 2.0) return '#ea580c';   // Orange
+    return '#dc2626';                    // Red
   }
 
   async function updateOceanCurrents() {
     if (!map.hasLayer(oceanCurrentsGroup)) return;
     const bounds = map.getBounds();
-    const s = Math.max(-80, bounds.getSouth());
-    const n = Math.min(80, bounds.getNorth());
+    const s = Math.max(-75, bounds.getSouth());
+    const n = Math.min(75, bounds.getNorth());
     const w = bounds.getWest();
     const e = bounds.getEast();
 
-    const rows = 9;
-    const cols = 12;
+    const rows = 6;
+    const cols = 8;
     const lats = [];
     const lngs = [];
 
@@ -152,35 +152,51 @@
       }
     }
 
-    const url = 'https://marine-api.open-meteo.com/v1/marine?latitude=' + lats.join(',') +
-                '&longitude=' + lngs.join(',') +
-                '&current=ocean_current_velocity,ocean_current_direction&velocity_unit=kn';
+    // Batch into chunks of 24 coordinates to stay well within Open-Meteo URL limits
+    const chunks = [];
+    for (let i = 0; i < lats.length; i += 24) {
+      chunks.push({
+        lats: lats.slice(i, i + 24),
+        lngs: lngs.slice(i, i + 24)
+      });
+    }
 
     try {
-      const res = await fetch(url);
-      const data = await res.json();
+      const responses = await Promise.all(chunks.map(function(ch) {
+        const url = 'https://marine-api.open-meteo.com/v1/marine?latitude=' + ch.lats.join(',') +
+                    '&longitude=' + ch.lngs.join(',') +
+                    '&current=ocean_current_velocity,ocean_current_direction&velocity_unit=kn';
+        return fetch(url).then(function(r) { return r.json(); });
+      }));
+
       if (!map.hasLayer(oceanCurrentsGroup)) return;
       oceanCurrentsGroup.clearLayers();
 
-      const items = Array.isArray(data) ? data : [data];
-      items.forEach(function(pt) {
-        if (!pt || !pt.current) return;
-        const vel = pt.current.ocean_current_velocity;
-        const dir = pt.current.ocean_current_direction;
-        if (vel === null || vel === undefined || dir === null || dir === undefined) return;
+      responses.forEach(function(data) {
+        const items = Array.isArray(data) ? data : [data];
+        items.forEach(function(pt) {
+          if (!pt || !pt.current) return;
+          const vel = pt.current.ocean_current_velocity;
+          const dir = pt.current.ocean_current_direction;
+          if (vel === null || vel === undefined || dir === null || dir === undefined) return;
 
-        const color = getCurrentColor(vel);
-        const size = Math.min(26, Math.max(14, 13 + vel * 4));
-        const icon = L.divIcon({
-          className: 'current-arrow',
-          html: '<div style="transform: rotate(' + dir + 'deg); color:' + color + '; font-size:' + size + 'px;">&#8593;</div>',
-          iconSize: [24, 24],
-          iconAnchor: [12, 12]
+          const color = getCurrentColor(vel);
+          const svgArrow =
+            '<svg width="26" height="26" viewBox="0 0 24 24" style="transform: rotate(' + dir + 'deg); display:block;">' +
+              '<path d="M12 2L17 11H13.5V22H10.5V11H7L12 2Z" fill="' + color + '" stroke="#0f172a" stroke-width="1.2"/>' +
+            '</svg>';
+
+          const icon = L.divIcon({
+            className: 'current-arrow',
+            html: svgArrow,
+            iconSize: [26, 26],
+            iconAnchor: [13, 13]
+          });
+
+          L.marker([pt.latitude, pt.longitude], { icon: icon, interactive: true })
+            .bindTooltip('Current: ' + vel.toFixed(2) + ' kt @ ' + Math.round(dir) + '&deg; T', { direction: 'top' })
+            .addTo(oceanCurrentsGroup);
         });
-
-        L.marker([pt.latitude, pt.longitude], { icon: icon, interactive: true })
-          .bindTooltip('Current: ' + vel.toFixed(2) + ' kt @ ' + Math.round(dir) + '&deg; T', { direction: 'top' })
-          .addTo(oceanCurrentsGroup);
       });
     } catch (err) {
       console.warn('Currents fetch error:', err);
