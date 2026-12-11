@@ -25,6 +25,11 @@
     button:disabled { opacity: 0.4; cursor: not-allowed; }
     .controls-grid { padding: 10px 16px; border-bottom: 1px solid #334155; display: grid; grid-template-columns: 1fr 1fr; gap: 8px; font-size: 12px; }
     .controls-grid label { display: flex; flex-direction: column; gap: 3px; color: #cbd5e1; }
+    .autoroute-panel { padding: 10px 16px; border-bottom: 1px solid #334155; background: #0f172a; }
+    .autoroute-panel h3 { font-size: 12px; color: #38bdf8; margin-bottom: 8px; font-weight: 600; }
+    .autoroute-row { display: flex; gap: 6px; margin-bottom: 6px; align-items: center; }
+    .autoroute-row select, .autoroute-row input { flex: 1; min-width: 0; }
+    .autoroute-row label { font-size: 11px; color: #94a3b8; white-space: nowrap; min-width: 36px; }
     .stats-bar { padding: 8px 16px; background: #0f172a; font-size: 12px; display: flex; justify-content: space-between; border-bottom: 1px solid #334155; color: #38bdf8; font-weight: 600; }
     #wp-list { flex: 1; overflow-y: auto; padding: 10px 16px; display: flex; flex-direction: column; gap: 8px; }
     .wp-card { background: #0f172a; border: 1px solid #334155; border-radius: 6px; padding: 8px 10px; font-size: 12px; }
@@ -59,7 +64,7 @@
 <div id="sidebar">
   <div class="header">
     <h1>OpenSeaMap Route &amp; Waypoint Editor</h1>
-    <p>Click near a leg to insert &bull; Click empty sea to append &bull; Drag node to move &bull; Right-click node to delete</p>
+    <p>Click near a leg to insert &bull; Click empty sea to append &bull; Drag node to move &bull; Right-click node to delete &bull; Use Easy Routing for port-to-port</p>
   </div>
 
   <div class="toolbar">
@@ -81,6 +86,70 @@
     <label style="grid-column: span 2;">Route Name
       <input type="text" id="route-name" value="Voyage_Plan_01" />
     </label>
+  </div>
+
+  <div class="autoroute-panel">
+    <h3>Maritime Autorouting (Multi-Res)</h3>
+    <div class="autoroute-row">
+      <label>From</label>
+      <select id="auto-from">
+        <option value="NLRTM" selected>Rotterdam (NLRTM)</option>
+        <option value="SGSIN">Singapore (SGSIN)</option>
+        <option value="CNSHA">Shanghai (CNSHA)</option>
+        <option value="JPYOK">Yokohama (JPYOK)</option>
+        <option value="AEFUJ">Fujairah (AEFUJ)</option>
+        <option value="INCOK">Cochin (INCOK)</option>
+        <option value="EGPSD">Port Said (EGPSD)</option>
+        <option value="EGSUZ">Suez (EGSUZ)</option>
+        <option value="GIB">Gibraltar (GIB)</option>
+        <option value="ZADUR">Durban (ZADUR)</option>
+        <option value="GBFXT">Felixstowe (GBFXT)</option>
+        <option value="USNYC">New York (USNYC)</option>
+        <option value="AUMEL">Melbourne (AUMEL)</option>
+        <option value="BRSSZ">Santos (BRSSZ)</option>
+      </select>
+    </div>
+    <div class="autoroute-row">
+      <label>To</label>
+      <select id="auto-to">
+        <option value="SGSIN" selected>Singapore (SGSIN)</option>
+        <option value="NLRTM">Rotterdam (NLRTM)</option>
+        <option value="CNSHA">Shanghai (CNSHA)</option>
+        <option value="JPYOK">Yokohama (JPYOK)</option>
+        <option value="AEFUJ">Fujairah (AEFUJ)</option>
+        <option value="INCOK">Cochin (INCOK)</option>
+        <option value="EGPSD">Port Said (EGPSD)</option>
+        <option value="EGSUZ">Suez (EGSUZ)</option>
+        <option value="GIB">Gibraltar (GIB)</option>
+        <option value="ZADUR">Durban (ZADUR)</option>
+        <option value="GBFXT">Felixstowe (GBFXT)</option>
+        <option value="USNYC">New York (USNYC)</option>
+        <option value="AUMEL">Melbourne (AUMEL)</option>
+        <option value="BRSSZ">Santos (BRSSZ)</option>
+      </select>
+    </div>
+    <div class="autoroute-row">
+      <label>Via</label>
+      <select id="auto-via">
+        <option value="suez" selected>Suez Canal</option>
+        <option value="cape">Cape of Good Hope</option>
+        <option value="auto">Auto (network shortest)</option>
+      </select>
+    </div>
+    <div class="autoroute-row">
+      <label>Res</label>
+      <select id="auto-res">
+        <option value="coarse">Coarse (chokepoints only)</option>
+        <option value="medium" selected>Medium (~55 NM)</option>
+        <option value="fine">Fine (~28 NM)</option>
+      </select>
+    </div>
+    <div class="autoroute-row" style="margin-top:8px;">
+      <button class="primary" style="flex:1;" onclick="runAutoRoute()">Generate Auto Route → Editable WPs</button>
+    </div>
+    <p style="font-size:10px; color:#64748b; margin-top:6px; line-height:1.35;">
+      Built-in Rotterdam↔Singapore (Suez/Cape). Global port-to-port via chokepoint graph + Dijkstra. Result is automatically converted to fully editable waypoints (drag, insert, RL/GC, XTE, export).
+    </p>
   </div>
 
   <div class="stats-bar">
@@ -406,6 +475,367 @@
   const hoverPreviewLayer = L.layerGroup().addTo(map);
   const labelLayer = L.layerGroup().addTo(map);
   const handlesLayer = L.layerGroup().addTo(map);
+
+  // ==========================================
+  // MARITIME AUTOROUTING (Multi-Resolution)
+  // 1) Coarse: strategic chokepoint graph + Dijkstra
+  // 2) Fine: densify hops → editable waypoints
+  // Built-in: Rotterdam ↔ Singapore (Suez / Cape)
+  // Global: any port pair in PORTS via network
+  // ==========================================
+  const PORTS = {
+    NLRTM: { name: 'Rotterdam', lat: 51.95, lng: 4.14 },
+    SGSIN: { name: 'Singapore', lat: 1.264, lng: 103.840 },
+    CNSHA: { name: 'Shanghai', lat: 31.230, lng: 121.474 },
+    AEFUJ: { name: 'Fujairah', lat: 25.123, lng: 56.335 },
+    INCOK: { name: 'Cochin', lat: 9.967, lng: 76.267 },
+    EGPSD: { name: 'Port Said', lat: 31.265, lng: 32.302 },
+    EGSUZ: { name: 'Suez', lat: 29.966, lng: 32.550 },
+    GIB:   { name: 'Gibraltar', lat: 36.140, lng: -5.350 },
+    ZADUR: { name: 'Durban', lat: -29.869, lng: 31.025 },
+    USNYC: { name: 'New York', lat: 40.68, lng: -74.04 },
+    GBFXT: { name: 'Felixstowe', lat: 51.96, lng: 1.31 },
+    JPYOK: { name: 'Yokohama', lat: 35.44, lng: 139.65 },
+    AUMEL: { name: 'Melbourne', lat: -37.84, lng: 144.93 },
+    BRSSZ: { name: 'Santos', lat: -23.95, lng: -46.30 }
+  };
+
+  // Strategic ocean nodes (coarse resolution layer)
+  const STRATEGIC = {
+    dover:      { name: 'Dover Strait', lat: 51.05, lng: 1.45 },
+    channelW:   { name: 'English Channel W', lat: 49.90, lng: -2.50 },
+    biscay:     { name: 'Bay of Biscay', lat: 45.50, lng: -5.00 },
+    finisterre: { name: 'Cape Finisterre', lat: 42.90, lng: -9.50 },
+    gibraltar:  { name: 'Gibraltar Strait', lat: 36.00, lng: -5.50 },
+    alboran:    { name: 'Alboran Sea', lat: 36.20, lng: -2.50 },
+    malta:      { name: 'Malta approaches', lat: 35.90, lng: 14.50 },
+    crete:      { name: 'Crete S', lat: 34.50, lng: 25.00 },
+    portSaid:   { name: 'Port Said', lat: 31.26, lng: 32.30 },
+    suez:       { name: 'Suez', lat: 29.93, lng: 32.55 },
+    redSeaN:    { name: 'Red Sea N', lat: 27.00, lng: 34.20 },
+    redSeaMid:  { name: 'Red Sea Mid', lat: 22.00, lng: 37.50 },
+    bab:        { name: 'Bab el-Mandeb', lat: 12.55, lng: 43.30 },
+    aden:       { name: 'Gulf of Aden', lat: 12.80, lng: 48.00 },
+    arabian:    { name: 'Arabian Sea', lat: 15.00, lng: 60.00 },
+    hormuz:     { name: 'Strait of Hormuz', lat: 26.55, lng: 56.25 },
+    laccadive:  { name: 'Laccadive Sea', lat: 8.00, lng: 72.00 },
+    sriLankaS:  { name: 'Sri Lanka S', lat: 5.50, lng: 80.50 },
+    malaccaW:   { name: 'Malacca W', lat: 5.50, lng: 97.50 },
+    malacca:    { name: 'Malacca Strait', lat: 3.00, lng: 100.80 },
+    singapore:  { name: 'Singapore Strait', lat: 1.20, lng: 103.90 },
+    capeVerde:  { name: 'Cape Verde area', lat: 15.00, lng: -25.00 },
+    guinea:     { name: 'Gulf of Guinea', lat: 0.00, lng: 0.00 },
+    walvis:     { name: 'Walvis approaches', lat: -23.00, lng: 12.00 },
+    cape:       { name: 'Cape of Good Hope', lat: -34.35, lng: 18.45 },
+    agulhas:    { name: 'Agulhas', lat: -35.50, lng: 22.00 },
+    mozChannel: { name: 'Mozambique Channel', lat: -20.00, lng: 40.00 },
+    scs:        { name: 'South China Sea', lat: 10.00, lng: 112.00 },
+    taiwanS:    { name: 'Taiwan S', lat: 22.00, lng: 120.00 },
+    ecs:        { name: 'East China Sea', lat: 28.00, lng: 124.00 },
+    azores:     { name: 'Azores area', lat: 38.00, lng: -28.00 },
+    midAtl:     { name: 'Mid-Atlantic', lat: 30.00, lng: -40.00 },
+    caribbean:  { name: 'Caribbean approaches', lat: 20.00, lng: -70.00 },
+    capeHorn:   { name: 'Cape Horn approaches', lat: -56.00, lng: -67.00 },
+    tasman:     { name: 'Tasman Sea', lat: -35.00, lng: 155.00 },
+    javaSea:    { name: 'Java Sea', lat: -5.00, lng: 112.00 }
+  };
+
+  // High-quality hand-tuned sequences (preferred when available)
+  const PRESET_ROUTES = {
+    'NLRTM-SGSIN-suez': [
+      'NLRTM', 'dover', 'channelW', 'biscay', 'finisterre', 'gibraltar',
+      'alboran', 'malta', 'crete', 'portSaid', 'suez',
+      'redSeaN', 'redSeaMid', 'bab', 'aden',
+      'arabian', 'laccadive', 'sriLankaS', 'malaccaW', 'malacca', 'SGSIN'
+    ],
+    'SGSIN-NLRTM-suez': [
+      'SGSIN', 'malacca', 'malaccaW', 'sriLankaS', 'laccadive', 'arabian',
+      'aden', 'bab', 'redSeaMid', 'redSeaN', 'suez', 'portSaid',
+      'crete', 'malta', 'alboran', 'gibraltar', 'finisterre', 'biscay', 'channelW', 'dover', 'NLRTM'
+    ],
+    'NLRTM-SGSIN-cape': [
+      'NLRTM', 'dover', 'channelW', 'biscay', 'finisterre', 'capeVerde', 'guinea',
+      'walvis', 'cape', 'agulhas', 'mozChannel', 'arabian', 'laccadive',
+      'sriLankaS', 'malaccaW', 'malacca', 'SGSIN'
+    ],
+    'SGSIN-NLRTM-cape': [
+      'SGSIN', 'malacca', 'malaccaW', 'sriLankaS', 'laccadive', 'arabian',
+      'mozChannel', 'agulhas', 'cape', 'walvis', 'guinea', 'capeVerde',
+      'finisterre', 'biscay', 'channelW', 'dover', 'NLRTM'
+    ]
+  };
+
+  function resolveNode(key) {
+    if (PORTS[key]) return Object.assign({ id: key }, PORTS[key]);
+    if (STRATEGIC[key]) return Object.assign({ id: key }, STRATEGIC[key]);
+    return null;
+  }
+
+  function haversineNM(lat1, lon1, lat2, lon2) {
+    const R = 3440.065;
+    const toRad = Math.PI / 180;
+    const dLat = (lat2 - lat1) * toRad;
+    const dLon = (lon2 - lon1) * toRad;
+    const a = Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+              Math.cos(lat1 * toRad) * Math.cos(lat2 * toRad) *
+              Math.sin(dLon / 2) * Math.sin(dLon / 2);
+    return 2 * R * Math.asin(Math.sqrt(Math.min(1, a)));
+  }
+
+  // Build undirected weighted graph of all nodes (ports + strategic)
+  function buildMaritimeGraph(viaPreference) {
+    const nodes = {};
+    Object.keys(PORTS).forEach(function(k) { nodes[k] = PORTS[k]; });
+    Object.keys(STRATEGIC).forEach(function(k) { nodes[k] = STRATEGIC[k]; });
+
+    // Explicit navigable edges (realistic shipping corridors)
+    const rawEdges = [
+      // NW Europe
+      ['NLRTM', 'dover'], ['NLRTM', 'channelW'], ['GBFXT', 'dover'],
+      ['dover', 'channelW'], ['channelW', 'biscay'], ['biscay', 'finisterre'],
+      ['finisterre', 'gibraltar'], ['finisterre', 'capeVerde'], ['finisterre', 'azores'],
+      // Med / Suez
+      ['gibraltar', 'alboran'], ['gibraltar', 'GIB'], ['alboran', 'malta'],
+      ['malta', 'crete'], ['crete', 'portSaid'], ['portSaid', 'EGPSD'],
+      ['portSaid', 'suez'], ['suez', 'EGSUZ'],
+      ['suez', 'redSeaN'], ['redSeaN', 'redSeaMid'], ['redSeaMid', 'bab'],
+      ['bab', 'aden'],
+      // Arabian / Persian Gulf
+      ['aden', 'arabian'], ['arabian', 'hormuz'], ['hormuz', 'AEFUJ'],
+      ['arabian', 'laccadive'], ['laccadive', 'INCOK'], ['laccadive', 'sriLankaS'],
+      // Malacca / SE Asia
+      ['sriLankaS', 'malaccaW'], ['malaccaW', 'malacca'], ['malacca', 'SGSIN'],
+      ['malacca', 'singapore'], ['singapore', 'SGSIN'],
+      ['SGSIN', 'scs'], ['scs', 'javaSea'], ['scs', 'taiwanS'],
+      ['taiwanS', 'ecs'], ['ecs', 'CNSHA'], ['ecs', 'JPYOK'],
+      // Cape of Good Hope corridor
+      ['capeVerde', 'guinea'], ['guinea', 'walvis'], ['walvis', 'cape'],
+      ['cape', 'ZADUR'], ['cape', 'agulhas'], ['agulhas', 'mozChannel'],
+      ['mozChannel', 'arabian'], ['mozChannel', 'laccadive'],
+      // Atlantic / Americas
+      ['azores', 'midAtl'], ['midAtl', 'caribbean'], ['caribbean', 'USNYC'],
+      ['finisterre', 'midAtl'], ['capeVerde', 'midAtl'],
+      ['cape', 'capeHorn'], ['capeHorn', 'BRSSZ'],
+      // Australia
+      ['javaSea', 'tasman'], ['tasman', 'AUMEL'], ['scs', 'tasman']
+    ];
+
+    const adj = {};
+    Object.keys(nodes).forEach(function(k) { adj[k] = []; });
+
+    function addEdge(a, b, weightMult) {
+      if (!nodes[a] || !nodes[b]) return;
+      const d = haversineNM(nodes[a].lat, nodes[a].lng, nodes[b].lat, nodes[b].lng);
+      const w = d * (weightMult || 1);
+      adj[a].push({ to: b, w: w });
+      adj[b].push({ to: a, w: w });
+    }
+
+    rawEdges.forEach(function(e) { addEdge(e[0], e[1], 1); });
+
+    // Chokepoint preference: penalize the unwanted corridor so Dijkstra prefers the other
+    if (viaPreference === 'suez') {
+      // Make Cape corridor more expensive
+      [['capeVerde', 'guinea'], ['guinea', 'walvis'], ['walvis', 'cape'],
+       ['cape', 'agulhas'], ['agulhas', 'mozChannel']].forEach(function(e) {
+        // already added at 1×; re-add heavier parallel edges effectively by scaling existing
+      });
+      // Scale Cape-related edges in adj
+      Object.keys(adj).forEach(function(u) {
+        adj[u] = adj[u].map(function(edge) {
+          const capeNodes = { capeVerde:1, guinea:1, walvis:1, cape:1, agulhas:1, mozChannel:1 };
+          if (capeNodes[u] || capeNodes[edge.to]) {
+            return { to: edge.to, w: edge.w * 1.55 };
+          }
+          return edge;
+        });
+      });
+    } else if (viaPreference === 'cape') {
+      // Penalize Suez corridor
+      Object.keys(adj).forEach(function(u) {
+        adj[u] = adj[u].map(function(edge) {
+          const suezNodes = { portSaid:1, suez:1, redSeaN:1, redSeaMid:1, bab:1, EGPSD:1, EGSUZ:1 };
+          if (suezNodes[u] || suezNodes[edge.to]) {
+            return { to: edge.to, w: edge.w * 1.55 };
+          }
+          return edge;
+        });
+      });
+    }
+    // 'auto' = neutral weights
+
+    return { nodes: nodes, adj: adj };
+  }
+
+  // Dijkstra on the strategic graph
+  function dijkstraPath(graph, startKey, endKey) {
+    const adj = graph.adj;
+    if (!adj[startKey] || !adj[endKey]) return null;
+
+    const dist = {};
+    const prev = {};
+    const visited = {};
+    Object.keys(adj).forEach(function(k) { dist[k] = Infinity; prev[k] = null; });
+    dist[startKey] = 0;
+
+    // Simple O(n²) priority (graph is small ~50 nodes)
+    for (;;) {
+      let u = null;
+      let best = Infinity;
+      Object.keys(dist).forEach(function(k) {
+        if (!visited[k] && dist[k] < best) { best = dist[k]; u = k; }
+      });
+      if (u === null || u === endKey) break;
+      visited[u] = true;
+      (adj[u] || []).forEach(function(edge) {
+        if (visited[edge.to]) return;
+        const nd = dist[u] + edge.w;
+        if (nd < dist[edge.to]) {
+          dist[edge.to] = nd;
+          prev[edge.to] = u;
+        }
+      });
+    }
+
+    if (dist[endKey] === Infinity) return null;
+
+    const path = [];
+    let cur = endKey;
+    while (cur) {
+      path.push(cur);
+      cur = prev[cur];
+    }
+    path.reverse();
+    return path;
+  }
+
+  // Densify strategic sequence → fine waypoints (multi-res fine layer)
+  function densifyRoute(nodeKeys, targetNM) {
+    const points = [];
+    for (let i = 0; i < nodeKeys.length; i++) {
+      const node = resolveNode(nodeKeys[i]);
+      if (!node) continue;
+      if (i === 0) {
+        points.push({ lat: node.lat, lng: node.lng, name: node.name || nodeKeys[i] });
+        continue;
+      }
+      const prev = points[points.length - 1];
+      const dist = haversineNM(prev.lat, prev.lng, node.lat, node.lng);
+      if (dist <= targetNM * 1.2 || targetNM <= 0) {
+        points.push({ lat: node.lat, lng: node.lng, name: node.name || nodeKeys[i] });
+        continue;
+      }
+      const from = turf.point([prev.lng, prev.lat]);
+      const to = turf.point([node.lng, node.lat]);
+      const n = Math.max(2, Math.ceil(dist / targetNM));
+      const line = turf.greatCircle(from, to, { npoints: n + 1 });
+      const coords = (line.geometry && line.geometry.type === 'LineString')
+        ? line.geometry.coordinates
+        : [[prev.lng, prev.lat], [node.lng, node.lat]];
+      for (let j = 1; j < coords.length; j++) {
+        const c = coords[j];
+        const isLast = j === coords.length - 1;
+        points.push({
+          lat: c[1],
+          lng: c[0],
+          name: isLast ? (node.name || nodeKeys[i]) : ('WP' + String(points.length + 1).padStart(3, '0'))
+        });
+      }
+    }
+    return points;
+  }
+
+  /** Convert densified points → full editable waypoint objects and load them */
+  function loadAutorouteAsEditableWaypoints(densified, fromKey, toKey, viaLabel) {
+    saveSnapshot();
+    const defaultMode = document.getElementById('default-mode').value;
+    const defaultXte = parseFloat(document.getElementById('default-xte').value) || 0.5;
+
+    waypoints = densified.map(function(p, i) {
+      return {
+        id: String(Date.now()) + '_' + i + '_' + Math.random().toString(36).slice(2, 7),
+        name: p.name || ('WP' + String(i + 1).padStart(3, '0')),
+        lat: p.lat,
+        lng: p.lng,
+        legType: defaultMode,
+        xtePort: defaultXte,
+        xteStbd: defaultXte
+      };
+    });
+
+    const fromName = (PORTS[fromKey] && PORTS[fromKey].name) || fromKey;
+    const toName = (PORTS[toKey] && PORTS[toKey].name) || toKey;
+    document.getElementById('route-name').value =
+      (fromName + '_to_' + toName + '_' + viaLabel).replace(/\s+/g, '_');
+
+    renderAll();
+    if (waypoints.length > 0) {
+      map.fitBounds(L.latLngBounds(waypoints.map(function(w) { return [w.lat, w.lng]; })), { padding: [40, 40] });
+    }
+  }
+
+  function runAutoRoute() {
+    const fromKey = document.getElementById('auto-from').value;
+    const toKey = document.getElementById('auto-to').value;
+    const via = document.getElementById('auto-via').value;
+    const res = document.getElementById('auto-res').value;
+
+    if (fromKey === toKey) {
+      alert('From and To must be different ports.');
+      return;
+    }
+    if (fromKey === 'custom' || toKey === 'custom') {
+      alert('Select named ports for autorouting. Custom map-click endpoints can be added later.');
+      return;
+    }
+    if (!PORTS[fromKey] || !PORTS[toKey]) {
+      alert('Port not found in the built-in database.');
+      return;
+    }
+
+    // 1) Prefer hand-tuned preset for flagship Rotterdam ↔ Singapore
+    let sequence = null;
+    const viaKey = (via === 'auto') ? 'suez' : via;
+    const presetId = fromKey + '-' + toKey + '-' + viaKey;
+    if (PRESET_ROUTES[presetId]) {
+      sequence = PRESET_ROUTES[presetId].slice();
+    } else if (via === 'auto' && PRESET_ROUTES[fromKey + '-' + toKey + '-suez']) {
+      sequence = PRESET_ROUTES[fromKey + '-' + toKey + '-suez'].slice();
+    }
+
+    // 2) Otherwise run Dijkstra on the strategic chokepoint graph
+    let viaLabel = viaKey === 'cape' ? 'Cape' : 'Suez';
+    if (!sequence) {
+      const graph = buildMaritimeGraph(via === 'auto' ? 'auto' : via);
+      sequence = dijkstraPath(graph, fromKey, toKey);
+      if (!sequence || sequence.length < 2) {
+        // Last resort: direct densified GC (still becomes editable WPs)
+        sequence = [fromKey, toKey];
+        viaLabel = 'Direct';
+      } else {
+        // Detect which corridor was chosen when via=auto
+        const joined = sequence.join('|');
+        if (joined.indexOf('suez') !== -1 || joined.indexOf('portSaid') !== -1 || joined.indexOf('bab') !== -1) {
+          viaLabel = 'Suez';
+        } else if (joined.indexOf('cape') !== -1 || joined.indexOf('agulhas') !== -1) {
+          viaLabel = 'Cape';
+        } else {
+          viaLabel = 'Network';
+        }
+      }
+    }
+
+    const spacing = res === 'coarse' ? 9999 : (res === 'fine' ? 28 : 55);
+    const densified = densifyRoute(sequence, spacing);
+
+    if (densified.length < 2) {
+      alert('Could not build a navigable sequence.');
+      return;
+    }
+
+    // 3) Automatic conversion → fully editable waypoints (drag / insert / RL-GC / XTE / export)
+    loadAutorouteAsEditableWaypoints(densified, fromKey, toKey, viaLabel);
+  }
 
   function saveSnapshot() {
     historyStack.push(JSON.stringify(waypoints));
