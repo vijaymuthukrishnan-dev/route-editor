@@ -14,7 +14,7 @@
     #sidebar { width: 390px; height: 100vh; background: #1e293b; border-right: 1px solid #334155; display: flex; flex-direction: column; z-index: 1000; flex-shrink: 0; }
     .header { padding: 14px 16px; background: #0f172a; border-bottom: 1px solid #334155; }
     .header h1 { font-size: 16px; font-weight: 700; color: #38bdf8; }
-    .header p { font-size: 12px; color: #94a3b8; margin-top: 2px; }
+    .header p { font-size: 12px; color: #94a3b8; margin-top: 2px; line-height: 1.4; }
     .toolbar { display: flex; flex-wrap: wrap; gap: 6px; padding: 10px 16px; background: #1e293b; border-bottom: 1px solid #334155; }
     button, select, input[type="number"], input[type="text"] {
       background: #334155; color: #f8fafc; border: 1px solid #475569; border-radius: 4px; padding: 5px 8px; font-size: 12px; cursor: pointer;
@@ -59,7 +59,7 @@
 <div id="sidebar">
   <div class="header">
     <h1>OpenSeaMap Route &amp; Waypoint Editor</h1>
-    <p>Click map to add &bull; Drag node to move &bull; Drag midpoint to split &bull; Right-click node to delete</p>
+    <p>Click near a leg to insert &bull; Click empty sea to append &bull; Drag node to move &bull; Right-click node to delete</p>
   </div>
 
   <div class="toolbar">
@@ -403,6 +403,7 @@
 
   const xteLayer = L.layerGroup().addTo(map);
   const routeLayer = L.layerGroup().addTo(map);
+  const hoverPreviewLayer = L.layerGroup().addTo(map);
   const labelLayer = L.layerGroup().addTo(map);
   const handlesLayer = L.layerGroup().addTo(map);
 
@@ -439,28 +440,135 @@
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'y') { e.preventDefault(); redo(); }
   });
 
+  // ==========================================
+  // POINT-TO-SEGMENT PROXIMITY DETECTION (VICINITY INSERTION)
+  // ==========================================
+  // Finds the closest route leg in screen pixels to cursor (clickLatLng).
+  // Returns { insertIndex, distPx, snappedLatLng } if within thresholdPx, else null.
+  function findNearestLegInVicinity(clickLatLng, thresholdPx) {
+    if (waypoints.length < 2) return null;
+    const p = map.latLngToContainerPoint(clickLatLng);
+    let best = null;
+
+    for (let i = 0; i < waypoints.length - 1; i++) {
+      const leg = computeLegGeometry(waypoints[i], waypoints[i + 1]);
+      // Test against every polyline sub-segment (handles both straight RL and curved GC legs!)
+      for (let s = 0; s < leg.coords.length - 1; s++) {
+        const a = map.latLngToContainerPoint(leg.coords[s]);
+        const b = map.latLngToContainerPoint(leg.coords[s + 1]);
+
+        const abx = b.x - a.x;
+        const aby = b.y - a.y;
+        const lenSq = abx * abx + aby * aby;
+
+        let t = 0;
+        if (lenSq > 0) {
+          t = ((p.x - a.x) * abx + (p.y - a.y) * aby) / lenSq;
+          t = Math.max(0, Math.min(1, t));
+        }
+
+        const projX = a.x + t * abx;
+        const projY = a.y + t * aby;
+        const dx = p.x - projX;
+        const dy = p.y - projY;
+        const distPx = Math.sqrt(dx * dx + dy * dy);
+
+        // Ignore clicks right on top of existing endpoints (< 12px) so dragging nodes isn't hijacked
+        const distToStart = Math.hypot(p.x - map.latLngToContainerPoint([waypoints[i].lat, waypoints[i].lng]).x,
+                                       p.y - map.latLngToContainerPoint([waypoints[i].lat, waypoints[i].lng]).y);
+        const distToEnd = Math.hypot(p.x - map.latLngToContainerPoint([waypoints[i + 1].lat, waypoints[i + 1].lng]).x,
+                                     p.y - map.latLngToContainerPoint([waypoints[i + 1].lat, waypoints[i + 1].lng]).y);
+
+        if (distPx <= thresholdPx && distToStart > 12 && distToEnd > 12) {
+          if (!best || distPx < best.distPx) {
+            best = {
+              insertIndex: i + 1,
+              distPx: distPx,
+              snappedLatLng: map.containerPointToLatLng([projX, projY])
+            };
+          }
+        }
+      }
+    }
+    return best;
+  }
+
+  // Click map: if within 45 pixels of an existing leg between two waypoints, INSERT there!
+  // Otherwise, append at the end of the route.
   map.on('click', function(e) {
     if (activeDragIndex !== null) return;
     saveSnapshot();
+    hoverPreviewLayer.clearLayers();
+
     const defaultMode = document.getElementById('default-mode').value;
     const defaultXte = parseFloat(document.getElementById('default-xte').value) || 0;
-    waypoints.push({
-      id: String(Date.now()) + Math.random(),
-      name: 'WP' + String(waypoints.length + 1).padStart(3, '0'),
-      lat: e.latlng.lat,
-      lng: e.latlng.lng,
-      legType: defaultMode,
-      xtePort: defaultXte,
-      xteStbd: defaultXte
-    });
+    const vicinityMatch = findNearestLegInVicinity(e.latlng, 45);
+
+    if (vicinityMatch) {
+      const insertIdx = vicinityMatch.insertIndex;
+      const targetLeg = waypoints[insertIdx];
+      waypoints.splice(insertIdx, 0, {
+        id: String(Date.now()) + Math.random(),
+        name: 'WP' + String(insertIdx + 1).padStart(3, '0'),
+        lat: e.latlng.lat,
+        lng: e.latlng.lng,
+        legType: targetLeg ? targetLeg.legType : defaultMode,
+        xtePort: targetLeg ? targetLeg.xtePort : defaultXte,
+        xteStbd: targetLeg ? targetLeg.xteStbd : defaultXte
+      });
+    } else {
+      waypoints.push({
+        id: String(Date.now()) + Math.random(),
+        name: 'WP' + String(waypoints.length + 1).padStart(3, '0'),
+        lat: e.latlng.lat,
+        lng: e.latlng.lng,
+        legType: defaultMode,
+        xtePort: defaultXte,
+        xteStbd: defaultXte
+      });
+    }
+
     renderAll();
   });
 
+  // Live visual rubber-band preview when hovering in the vicinity between two waypoints
   map.on('mousemove', function(e) {
-    if (activeDragIndex === null) return;
-    waypoints[activeDragIndex].lat = e.latlng.lat;
-    waypoints[activeDragIndex].lng = e.latlng.lng;
-    renderAll(false);
+    if (activeDragIndex !== null) {
+      hoverPreviewLayer.clearLayers();
+      waypoints[activeDragIndex].lat = e.latlng.lat;
+      waypoints[activeDragIndex].lng = e.latlng.lng;
+      renderAll(false);
+      return;
+    }
+
+    hoverPreviewLayer.clearLayers();
+    const vicinityMatch = findNearestLegInVicinity(e.latlng, 45);
+    if (vicinityMatch) {
+      const idx = vicinityMatch.insertIndex;
+      const wpPrev = waypoints[idx - 1];
+      const wpNext = waypoints[idx];
+
+      // Draw dashed preview legs showing exact insertion split before you even click
+      L.polyline([[wpPrev.lat, wpPrev.lng], [e.latlng.lat, e.latlng.lng], [wpNext.lat, wpNext.lng]], {
+        color: '#38bdf8',
+        weight: 2,
+        dashArray: '5, 5',
+        interactive: false
+      }).addTo(hoverPreviewLayer);
+
+      L.circleMarker([e.latlng.lat, e.latlng.lng], {
+        radius: 6,
+        color: '#38bdf8',
+        fillColor: '#ffffff',
+        fillOpacity: 0.9,
+        weight: 2,
+        interactive: false
+      }).addTo(hoverPreviewLayer);
+
+      map.getContainer().style.cursor = 'copy';
+    } else {
+      map.getContainer().style.cursor = '';
+    }
   });
 
   map.on('mouseup', function() {
@@ -721,7 +829,6 @@
     downloadFile([header].concat(rows).join('\n'), rName + '.csv', 'text/csv');
   }
 
-  // SMART CSV PARSER: Handles 2-column (lat,lon), 3-column (name,lat,lon), and full 7-column formats
   function handleFileImport(event) {
     const file = event.target.files[0];
     if (!file) return;
@@ -739,11 +846,9 @@
         const rawLines = text.trim().split(/\r?\n/).filter(function(l) { return l.trim().length > 0; });
         if (rawLines.length === 0) return;
 
-        // Detect delimiter (comma, semicolon, or tab)
         const delim = rawLines[0].indexOf(';') !== -1 ? ';' : (rawLines[0].indexOf('\t') !== -1 ? '\t' : ',');
         const firstCols = rawLines[0].split(delim).map(function(c) { return c.trim().replace(/^"|"$/g, '').toLowerCase(); });
 
-        // Check if first row is a header row (contains text labels rather than numbers)
         const hasHeader = isNaN(parseFloat(firstCols[0])) && isNaN(parseFloat(firstCols[1]));
         let latCol = -1;
         let lonCol = -1;
@@ -763,7 +868,6 @@
           });
         }
 
-        // Fallback column mapping if headers weren't explicit
         if (latCol === -1 || lonCol === -1) {
           if (firstCols.length === 2) {
             latCol = 0; lonCol = 1;
@@ -792,7 +896,6 @@
           };
         }).filter(function(w) { return !isNaN(w.lat) && !isNaN(w.lng); });
 
-        // Update route name to match uploaded CSV filename
         document.getElementById('route-name').value = file.name.replace(/\.[^/.]+$/, '');
       } else {
         const xml = new DOMParser().parseFromString(text, 'application/xml');
