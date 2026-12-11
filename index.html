@@ -38,9 +38,20 @@
     .io-row { display: flex; gap: 6px; }
     .io-row button, .io-row label.file-btn { flex: 1; text-align: center; background: #334155; border: 1px solid #475569; border-radius: 4px; padding: 6px; font-size: 12px; cursor: pointer; }
     .io-row label.file-btn:hover { background: #475569; }
-    #map { flex: 1; height: 100vh; width: calc(100vw - 390px); background: #1e293b; }
+    #map-container { position: relative; flex: 1; height: 100vh; width: calc(100vw - 390px); }
+    #map { width: 100%; height: 100%; background: #0b132b; }
+    #windy-canvas { position: absolute; top: 0; left: 0; width: 100%; height: 100%; pointer-events: none; z-index: 450; }
     .leg-label-icon { background: rgba(15, 23, 42, 0.88); border: 1px solid #475569; color: #f8fafc; padding: 2px 5px; border-radius: 4px; font-size: 11px; white-space: nowrap; text-align: center; }
-    .current-arrow { text-align: center; line-height: 1; }
+    #current-legend {
+      position: absolute; bottom: 26px; right: 12px; z-index: 1000;
+      background: rgba(15, 23, 42, 0.9); border: 1px solid #334155; border-radius: 6px;
+      padding: 6px 10px; font-size: 11px; color: #e2e8f0; display: none;
+    }
+    .legend-bar {
+      width: 150px; height: 8px; border-radius: 4px; margin-top: 4px;
+      background: linear-gradient(90deg, #0284c7, #10b981, #facc15, #f97316, #ef4444);
+    }
+    .legend-labels { display: flex; justify-content: space-between; font-size: 10px; color: #94a3b8; margin-top: 2px; }
   </style>
 </head>
 <body>
@@ -94,7 +105,15 @@
   </div>
 </div>
 
-<div id="map"></div>
+<div id="map-container">
+  <div id="map"></div>
+  <canvas id="windy-canvas"></canvas>
+  <div id="current-legend">
+    <div><b>Ocean Surface Currents (kt)</b></div>
+    <div class="legend-bar"></div>
+    <div class="legend-labels"><span>0.0</span><span>0.5</span><span>1.0</span><span>1.8</span><span>2.5+</span></div>
+  </div>
+</div>
 
 <script>
   const osmBase = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
@@ -117,115 +136,256 @@
     attribution: 'AIS Density &copy; GMTDS'
   });
 
-  // Live Open-Meteo Marine Ocean Surface Currents Layer (Chunked & SVG Arrows)
-  const oceanCurrentsGroup = L.layerGroup();
-  let currentFetchTimer = null;
+  // ==========================================
+  // WINDY-STYLE ANIMATED PARTICLE CURRENT ENGINE
+  // ==========================================
+  const windyToggleLayer = L.layerGroup();
+  const canvas = document.getElementById('windy-canvas');
+  const ctx = canvas.getContext('2d');
+  let animFrameId = null;
+  let fetchTimer = null;
+  let currentGrid = null; // { rows, cols, s, n, w, e, uGrid, vGrid, speedGrid }
+  let particles = [];
+  const NUM_PARTICLES = 1800;
 
-  function getCurrentColor(knots) {
-    if (knots < 0.4) return '#0284c7';   // Deep Sky Blue
-    if (knots < 0.8) return '#059669';   // Emerald Green
-    if (knots < 1.4) return '#d97706';   // Amber
-    if (knots < 2.0) return '#ea580c';   // Orange
-    return '#dc2626';                    // Red
+  function resizeCanvas() {
+    const rect = document.getElementById('map-container').getBoundingClientRect();
+    canvas.width = rect.width;
+    canvas.height = rect.height;
+  }
+  window.addEventListener('resize', resizeCanvas);
+  resizeCanvas();
+
+  function getStreamColor(knots) {
+    if (knots < 0.3) return 'rgba(56, 189, 248, 0.85)';   // Cyan
+    if (knots < 0.7) return 'rgba(52, 211, 153, 0.9)';    // Emerald
+    if (knots < 1.3) return 'rgba(250, 204, 21, 0.95)';   // Yellow
+    if (knots < 2.0) return 'rgba(249, 115, 22, 0.95)';   // Orange
+    return 'rgba(239, 68, 68, 1.0)';                      // Red
   }
 
-  async function updateOceanCurrents() {
-    if (!map.hasLayer(oceanCurrentsGroup)) return;
+  function initParticles() {
+    particles = [];
+    for (let i = 0; i < NUM_PARTICLES; i++) {
+      particles.push({
+        x: Math.random() * canvas.width,
+        y: Math.random() * canvas.height,
+        age: Math.floor(Math.random() * 80),
+        maxAge: 50 + Math.floor(Math.random() * 50)
+      });
+    }
+  }
+
+  // Bilinear interpolation of u (eastward) and v (northward) velocity at screen (x, y)
+  function sampleField(x, y) {
+    if (!currentGrid) return null;
+    const latlng = map.containerPointToLatLng([x, y]);
+    const lat = latlng.lat;
+    let lng = latlng.lng;
+
+    if (lat < currentGrid.s || lat > currentGrid.n) return null;
+    // Normalize longitude relative to grid west
+    while (lng < currentGrid.w) lng += 360;
+    while (lng > currentGrid.e) lng -= 360;
+    if (lng < currentGrid.w || lng > currentGrid.e) return null;
+
+    const fy = ((lat - currentGrid.s) / (currentGrid.n - currentGrid.s)) * (currentGrid.rows - 1);
+    const fx = ((lng - currentGrid.w) / (currentGrid.e - currentGrid.w)) * (currentGrid.cols - 1);
+
+    const r0 = Math.floor(fy);
+    const c0 = Math.floor(fx);
+    const r1 = Math.min(currentGrid.rows - 1, r0 + 1);
+    const c1 = Math.min(currentGrid.cols - 1, c0 + 1);
+    const wy = fy - r0;
+    const wx = fx - c0;
+
+    const u00 = currentGrid.uGrid[r0][c0];
+    const u10 = currentGrid.uGrid[r0][c1];
+    const u01 = currentGrid.uGrid[r1][c0];
+    const u11 = currentGrid.uGrid[r1][c1];
+
+    const v00 = currentGrid.vGrid[r0][c0];
+    const v10 = currentGrid.vGrid[r0][c1];
+    const v01 = currentGrid.vGrid[r1][c0];
+    const v11 = currentGrid.vGrid[r1][c1];
+
+    // If any corner is on land (null), stop particle cleanly at coastline
+    if (u00 === null || u10 === null || u01 === null || u11 === null) return null;
+
+    const u = (1 - wy) * ((1 - wx) * u00 + wx * u10) + wy * ((1 - wx) * u01 + wx * u11);
+    const v = (1 - wy) * ((1 - wx) * v00 + wx * v10) + wy * ((1 - wx) * v01 + wx * v11);
+    const speed = Math.sqrt(u * u + v * v);
+    return { u: u, v: v, speed: speed };
+  }
+
+  function animateParticles() {
+    if (!map.hasLayer(windyToggleLayer)) return;
+
+    // Fade existing trails smoothly for Windy-style glowing comet tails
+    ctx.globalCompositeOperation = 'destination-in';
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.92)';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.globalCompositeOperation = 'source-over';
+
+    ctx.lineWidth = 1.6;
+
+    if (currentGrid) {
+      for (let i = 0; i < particles.length; i++) {
+        const p = particles[i];
+        p.age++;
+        if (p.age > p.maxAge) {
+          p.x = Math.random() * canvas.width;
+          p.y = Math.random() * canvas.height;
+          p.age = 0;
+          continue;
+        }
+
+        const vec = sampleField(p.x, p.y);
+        if (!vec || vec.speed < 0.02) {
+          p.x = Math.random() * canvas.width;
+          p.y = Math.random() * canvas.height;
+          p.age = 0;
+          continue;
+        }
+
+        // Screen Y increases downward, so northward velocity (v) subtracts from Y
+        const scale = 2.4;
+        const nx = p.x + vec.u * scale;
+        const ny = p.y - vec.v * scale;
+
+        ctx.beginPath();
+        ctx.strokeStyle = getStreamColor(vec.speed);
+        ctx.moveTo(p.x, p.y);
+        ctx.lineTo(nx, ny);
+        ctx.stroke();
+
+        p.x = nx;
+        p.y = ny;
+
+        if (p.x < 0 || p.x > canvas.width || p.y < 0 || p.y > canvas.height) {
+          p.x = Math.random() * canvas.width;
+          p.y = Math.random() * canvas.height;
+          p.age = 0;
+        }
+      }
+    }
+
+    animFrameId = requestAnimationFrame(animateParticles);
+  }
+
+  async function fetchCurrentField() {
+    if (!map.hasLayer(windyToggleLayer)) return;
     const bounds = map.getBounds();
     const s = Math.max(-75, bounds.getSouth());
     const n = Math.min(75, bounds.getNorth());
     const w = bounds.getWest();
     const e = bounds.getEast();
 
-    const rows = 6;
-    const cols = 8;
-    const lats = [];
-    const lngs = [];
+    const rows = 8;
+    const cols = 10;
+    const coords = [];
 
     for (let r = 0; r < rows; r++) {
-      const lat = s + ((n - s) * (r + 0.5)) / rows;
+      const lat = s + ((n - s) * r) / (rows - 1);
       for (let c = 0; c < cols; c++) {
-        let lng = w + ((e - w) * (c + 0.5)) / cols;
-        lng = ((((lng + 180) % 360) + 360) % 360) - 180;
-        lats.push(lat.toFixed(2));
-        lngs.push(lng.toFixed(2));
+        const rawLng = w + ((e - w) * c) / (cols - 1);
+        const normLng = ((((rawLng + 180) % 360) + 360) % 360) - 180;
+        coords.push({ r: r, c: c, lat: lat.toFixed(2), lng: normLng.toFixed(2) });
       }
     }
 
-    // Batch into chunks of 24 coordinates to stay well within Open-Meteo URL limits
     const chunks = [];
-    for (let i = 0; i < lats.length; i += 24) {
-      chunks.push({
-        lats: lats.slice(i, i + 24),
-        lngs: lngs.slice(i, i + 24)
-      });
+    for (let i = 0; i < coords.length; i += 20) {
+      chunks.push(coords.slice(i, i + 20));
     }
 
     try {
-      const responses = await Promise.all(chunks.map(function(ch) {
-        const url = 'https://marine-api.open-meteo.com/v1/marine?latitude=' + ch.lats.join(',') +
-                    '&longitude=' + ch.lngs.join(',') +
+      const results = await Promise.all(chunks.map(function(ch) {
+        const lats = ch.map(function(item) { return item.lat; }).join(',');
+        const lngs = ch.map(function(item) { return item.lng; }).join(',');
+        const url = 'https://marine-api.open-meteo.com/v1/marine?latitude=' + lats +
+                    '&longitude=' + lngs +
                     '&current=ocean_current_velocity,ocean_current_direction&velocity_unit=kn';
         return fetch(url).then(function(r) { return r.json(); });
       }));
 
-      if (!map.hasLayer(oceanCurrentsGroup)) return;
-      oceanCurrentsGroup.clearLayers();
+      if (!map.hasLayer(windyToggleLayer)) return;
 
-      responses.forEach(function(data) {
+      const uGrid = Array.from({ length: rows }, function() { return Array(cols).fill(null); });
+      const vGrid = Array.from({ length: rows }, function() { return Array(cols).fill(null); });
+
+      results.forEach(function(data, chunkIdx) {
         const items = Array.isArray(data) ? data : [data];
-        items.forEach(function(pt) {
-          if (!pt || !pt.current) return;
+        items.forEach(function(pt, itemIdx) {
+          const meta = chunks[chunkIdx][itemIdx];
+          if (!meta || !pt || !pt.current) return;
           const vel = pt.current.ocean_current_velocity;
           const dir = pt.current.ocean_current_direction;
           if (vel === null || vel === undefined || dir === null || dir === undefined) return;
 
-          const color = getCurrentColor(vel);
-          const svgArrow =
-            '<svg width="26" height="26" viewBox="0 0 24 24" style="transform: rotate(' + dir + 'deg); display:block;">' +
-              '<path d="M12 2L17 11H13.5V22H10.5V11H7L12 2Z" fill="' + color + '" stroke="#0f172a" stroke-width="1.2"/>' +
-            '</svg>';
-
-          const icon = L.divIcon({
-            className: 'current-arrow',
-            html: svgArrow,
-            iconSize: [26, 26],
-            iconAnchor: [13, 13]
-          });
-
-          L.marker([pt.latitude, pt.longitude], { icon: icon, interactive: true })
-            .bindTooltip('Current: ' + vel.toFixed(2) + ' kt @ ' + Math.round(dir) + '&deg; T', { direction: 'top' })
-            .addTo(oceanCurrentsGroup);
+          // Meteorological/Oceanographic convention: direction is where current flows TOWARD (degrees clockwise from North)
+          const rad = (dir * Math.PI) / 180;
+          uGrid[meta.r][meta.c] = vel * Math.sin(rad);
+          vGrid[meta.r][meta.c] = vel * Math.cos(rad);
         });
       });
+
+      currentGrid = { rows: rows, cols: cols, s: s, n: n, w: w, e: e, uGrid: uGrid, vGrid: vGrid };
+      if (particles.length === 0) initParticles();
     } catch (err) {
-      console.warn('Currents fetch error:', err);
+      console.warn('Windy current field error:', err);
     }
   }
 
-  function scheduleCurrentsUpdate() {
-    clearTimeout(currentFetchTimer);
-    currentFetchTimer = setTimeout(updateOceanCurrents, 350);
+  function startWindyCurrents() {
+    document.getElementById('current-legend').style.display = 'block';
+    resizeCanvas();
+    initParticles();
+    if (!animFrameId) animateParticles();
+    fetchCurrentField();
   }
 
+  function stopWindyCurrents() {
+    document.getElementById('current-legend').style.display = 'none';
+    if (animFrameId) {
+      cancelAnimationFrame(animFrameId);
+      animFrameId = null;
+    }
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+  }
+
+  // ==========================================
+  // MAP INITIALIZATION
+  // ==========================================
   const map = L.map('map', {
     center: [12.97, 74.80],
     zoom: 6,
-    layers: [osmBase, openSeaMap]
+    layers: [cartoDark, openSeaMap]
   });
 
   map.on('overlayadd', function(e) {
-    if (e.layer === oceanCurrentsGroup) updateOceanCurrents();
+    if (e.layer === windyToggleLayer) startWindyCurrents();
   });
-  map.on('moveend', scheduleCurrentsUpdate);
+  map.on('overlayremove', function(e) {
+    if (e.layer === windyToggleLayer) stopWindyCurrents();
+  });
+  map.on('movestart', function() {
+    if (map.hasLayer(windyToggleLayer)) ctx.clearRect(0, 0, canvas.width, canvas.height);
+  });
+  map.on('moveend', function() {
+    if (map.hasLayer(windyToggleLayer)) {
+      clearTimeout(fetchTimer);
+      fetchTimer = setTimeout(fetchCurrentField, 300);
+    }
+  });
 
-  setTimeout(function() { map.invalidateSize(); }, 250);
+  setTimeout(function() { map.invalidateSize(); resizeCanvas(); }, 250);
 
   L.control.layers(
-    { 'OpenStreetMap': osmBase, 'Dark Nautical': cartoDark },
+    { 'Dark Nautical (Best for Currents)': cartoDark, 'OpenStreetMap': osmBase },
     {
       'OpenSeaMap Seamarks': openSeaMap,
-      'Ocean Surface Currents (Live)': oceanCurrentsGroup,
+      'Ocean Currents (Windy Streamlines)': windyToggleLayer,
       'AIS Traffic Density': aisDensityLayer
     }
   ).addTo(map);
