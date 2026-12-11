@@ -11,39 +11,46 @@
     * { box-sizing: border-box; margin: 0; padding: 0; font-family: system-ui, -apple-system, sans-serif; }
     html, body { width: 100%; height: 100%; overflow: hidden; background: #0f172a; color: #f8fafc; }
     body { display: flex; }
-    #sidebar { width: 390px; height: 100vh; background: #1e293b; border-right: 1px solid #334155; display: flex; flex-direction: column; z-index: 1000; flex-shrink: 0; }
-    .header { padding: 14px 16px; background: #0f172a; border-bottom: 1px solid #334155; }
+    #sidebar { width: 410px; height: 100vh; background: #1e293b; border-right: 1px solid #334155; display: flex; flex-direction: column; z-index: 1000; flex-shrink: 0; }
+    .header { padding: 12px 16px; background: #0f172a; border-bottom: 1px solid #334155; }
     .header h1 { font-size: 16px; font-weight: 700; color: #38bdf8; }
-    .header p { font-size: 12px; color: #94a3b8; margin-top: 2px; line-height: 1.4; }
-    .toolbar { display: flex; flex-wrap: wrap; gap: 6px; padding: 10px 16px; background: #1e293b; border-bottom: 1px solid #334155; }
-    button, select, input[type="number"], input[type="text"] {
+    .header p { font-size: 11px; color: #94a3b8; margin-top: 2px; line-height: 1.4; }
+    .toolbar { display: flex; flex-wrap: wrap; gap: 6px; padding: 8px 16px; background: #1e293b; border-bottom: 1px solid #334155; }
+    button, select, input[type="number"], input[type="text"], input[type="range"] {
       background: #334155; color: #f8fafc; border: 1px solid #475569; border-radius: 4px; padding: 5px 8px; font-size: 12px; cursor: pointer;
     }
+    input[type="range"] { padding: 0; accent-color: #38bdf8; }
     button:hover { background: #475569; }
     button.primary { background: #0284c7; border-color: #0369a1; font-weight: 600; }
     button.primary:hover { background: #0369a1; }
+    button.accent { background: #059669; border-color: #047857; font-weight: 600; }
+    button.accent:hover { background: #047857; }
+    button.warn { background: #b45309; border-color: #92400e; font-weight: 600; }
+    button.warn:hover { background: #92400e; }
     button:disabled { opacity: 0.4; cursor: not-allowed; }
-    .controls-grid { padding: 10px 16px; border-bottom: 1px solid #334155; display: grid; grid-template-columns: 1fr 1fr; gap: 8px; font-size: 12px; }
-    .controls-grid label { display: flex; flex-direction: column; gap: 3px; color: #cbd5e1; }
-    .autoroute-panel { padding: 10px 16px; border-bottom: 1px solid #334155; background: #0f172a; }
-    .autoroute-panel h3 { font-size: 12px; color: #38bdf8; margin-bottom: 8px; font-weight: 600; }
-    .autoroute-row { display: flex; gap: 6px; margin-bottom: 6px; align-items: center; }
-    .autoroute-row select, .autoroute-row input { flex: 1; min-width: 0; }
-    .autoroute-row label { font-size: 11px; color: #94a3b8; white-space: nowrap; min-width: 36px; }
-    .stats-bar { padding: 8px 16px; background: #0f172a; font-size: 12px; display: flex; justify-content: space-between; border-bottom: 1px solid #334155; color: #38bdf8; font-weight: 600; }
-    #wp-list { flex: 1; overflow-y: auto; padding: 10px 16px; display: flex; flex-direction: column; gap: 8px; }
-    .wp-card { background: #0f172a; border: 1px solid #334155; border-radius: 6px; padding: 8px 10px; font-size: 12px; }
-    .wp-card-top { display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; }
-    .wp-card-top input { width: 130px; font-weight: 600; background: #1e293b; }
-    .leg-info { margin-top: 6px; padding-top: 6px; border-top: 1px dashed #334155; display: flex; justify-content: space-between; align-items: center; color: #94a3b8; font-size: 11px; }
+    .controls-grid { padding: 8px 16px; border-bottom: 1px solid #334155; display: grid; grid-template-columns: 1fr 1fr; gap: 6px 8px; font-size: 11px; }
+    .controls-grid label { display: flex; flex-direction: column; gap: 2px; color: #cbd5e1; }
+    .opt-panel { padding: 8px 16px; background: #162032; border-bottom: 1px solid #334155; display: flex; flex-direction: column; gap: 6px; font-size: 11px; }
+    .opt-title { font-weight: 700; color: #38bdf8; display: flex; justify-content: space-between; align-items: center; }
+    .opt-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 8px; }
+    .opt-grid label { display: flex; flex-direction: column; gap: 2px; color: #cbd5e1; }
+    .opt-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-top: 2px; }
+    .stats-bar { padding: 7px 16px; background: #0f172a; font-size: 11px; display: flex; flex-wrap: wrap; gap: 6px; justify-content: space-between; border-bottom: 1px solid #334155; color: #38bdf8; font-weight: 600; }
+    #opt-status { font-size: 11px; color: #a7f3d0; min-height: 14px; }
+    #wp-list { flex: 1; overflow-y: auto; padding: 8px 16px; display: flex; flex-direction: column; gap: 7px; }
+    .wp-card { background: #0f172a; border: 1px solid #334155; border-radius: 6px; padding: 7px 9px; font-size: 12px; }
+    .wp-card-top { display: flex; justify-content: space-between; align-items: center; margin-bottom: 5px; }
+    .wp-card-top input { width: 145px; font-weight: 600; background: #1e293b; }
+    .leg-info { margin-top: 5px; padding-top: 5px; border-top: 1px dashed #334155; display: flex; justify-content: space-between; align-items: center; color: #94a3b8; font-size: 11px; gap: 4px; }
     .leg-badge { padding: 2px 6px; border-radius: 3px; font-weight: 700; cursor: pointer; }
     .leg-badge.RL { background: #065f46; color: #6ee7b7; }
     .leg-badge.GC { background: #7c2d12; color: #fdba74; }
-    .io-bar { padding: 10px 16px; background: #0f172a; border-top: 1px solid #334155; display: flex; flex-direction: column; gap: 6px; }
+    .xte-warn { color: #fca5a5; font-weight: 700; }
+    .io-bar { padding: 8px 16px; background: #0f172a; border-top: 1px solid #334155; display: flex; flex-direction: column; gap: 6px; }
     .io-row { display: flex; gap: 6px; }
     .io-row button, .io-row label.file-btn { flex: 1; text-align: center; background: #334155; border: 1px solid #475569; border-radius: 4px; padding: 6px; font-size: 12px; cursor: pointer; }
     .io-row label.file-btn:hover { background: #475569; }
-    #map-container { position: relative; flex: 1; height: 100vh; width: calc(100vw - 390px); }
+    #map-container { position: relative; flex: 1; height: 100vh; width: calc(100vw - 410px); }
     #map { width: 100%; height: 100%; background: #0b132b; }
     #windy-canvas { position: absolute; top: 0; left: 0; width: 100%; height: 100%; pointer-events: none; z-index: 450; }
     .leg-label-icon { background: rgba(15, 23, 42, 0.88); border: 1px solid #475569; color: #f8fafc; padding: 2px 5px; border-radius: 4px; font-size: 11px; white-space: nowrap; text-align: center; }
@@ -64,7 +71,7 @@
 <div id="sidebar">
   <div class="header">
     <h1>OpenSeaMap Route &amp; Waypoint Editor</h1>
-    <p>Click near a leg to insert &bull; Click empty sea to append &bull; Drag node to move &bull; Right-click node to delete &bull; Use Easy Routing for port-to-port</p>
+    <p>Click near leg to insert &bull; Click sea to append &bull; Drag node &bull; Right-click to delete</p>
   </div>
 
   <div class="toolbar">
@@ -88,73 +95,50 @@
     </label>
   </div>
 
-  <div class="autoroute-panel">
-    <h3>Maritime Autorouting (Multi-Res)</h3>
-    <div class="autoroute-row">
-      <label>From</label>
-      <select id="auto-from">
-        <option value="NLRTM" selected>Rotterdam (NLRTM)</option>
-        <option value="SGSIN">Singapore (SGSIN)</option>
-        <option value="CNSHA">Shanghai (CNSHA)</option>
-        <option value="JPYOK">Yokohama (JPYOK)</option>
-        <option value="AEFUJ">Fujairah (AEFUJ)</option>
-        <option value="INCOK">Cochin (INCOK)</option>
-        <option value="EGPSD">Port Said (EGPSD)</option>
-        <option value="EGSUZ">Suez (EGSUZ)</option>
-        <option value="GIB">Gibraltar (GIB)</option>
-        <option value="ZADUR">Durban (ZADUR)</option>
-        <option value="GBFXT">Felixstowe (GBFXT)</option>
-        <option value="USNYC">New York (USNYC)</option>
-        <option value="AUMEL">Melbourne (AUMEL)</option>
-        <option value="BRSSZ">Santos (BRSSZ)</option>
-      </select>
+  <!-- SMART ROUTING & OPTIMIZATION ENGINE -->
+  <div class="opt-panel">
+    <div class="opt-title">
+      <span>Smart Voyage Optimizer (A &rarr; B)</span>
+      <label style="display:flex; align-items:center; gap:4px; font-weight:400; color:#cbd5e1; cursor:pointer;">
+        <input type="checkbox" id="show-isochrones" onchange="renderAll(false)" /> Isochrones
+      </label>
     </div>
-    <div class="autoroute-row">
-      <label>To</label>
-      <select id="auto-to">
-        <option value="SGSIN" selected>Singapore (SGSIN)</option>
-        <option value="NLRTM">Rotterdam (NLRTM)</option>
-        <option value="CNSHA">Shanghai (CNSHA)</option>
-        <option value="JPYOK">Yokohama (JPYOK)</option>
-        <option value="AEFUJ">Fujairah (AEFUJ)</option>
-        <option value="INCOK">Cochin (INCOK)</option>
-        <option value="EGPSD">Port Said (EGPSD)</option>
-        <option value="EGSUZ">Suez (EGSUZ)</option>
-        <option value="GIB">Gibraltar (GIB)</option>
-        <option value="ZADUR">Durban (ZADUR)</option>
-        <option value="GBFXT">Felixstowe (GBFXT)</option>
-        <option value="USNYC">New York (USNYC)</option>
-        <option value="AUMEL">Melbourne (AUMEL)</option>
-        <option value="BRSSZ">Santos (BRSSZ)</option>
-      </select>
+
+    <div class="opt-grid">
+      <label>Objective
+        <select id="opt-objective">
+          <option value="time">Fastest Time (Current-Aware)</option>
+          <option value="fuel">Lowest Fuel Burn</option>
+          <option value="distance">Shortest Distance (NM)</option>
+          <option value="balanced">Balanced (Time + Traffic/Weather)</option>
+        </select>
+      </label>
+      <label>Service Speed (kn)
+        <input type="number" id="vessel-speed" value="14" min="1" max="45" step="0.5" onchange="renderAll()" />
+      </label>
+      <label>Traffic Penalty: <span id="lbl-traffic">0.5</span>
+        <input type="range" id="weight-traffic" min="0" max="2" step="0.1" value="0.5" oninput="document.getElementById('lbl-traffic').textContent=this.value" />
+      </label>
+      <label>Weather / Current Penalty: <span id="lbl-weather">0.5</span>
+        <input type="range" id="weight-weather" min="0" max="2" step="0.1" value="0.5" oninput="document.getElementById('lbl-weather').textContent=this.value" />
+      </label>
     </div>
-    <div class="autoroute-row">
-      <label>Via</label>
-      <select id="auto-via">
-        <option value="suez" selected>Suez Canal</option>
-        <option value="cape">Cape of Good Hope</option>
-        <option value="auto">Auto (network shortest)</option>
-      </select>
+
+    <div class="opt-actions">
+      <button class="accent" onclick="runOptimalRouting()">Optimize A &rarr; B Route</button>
+      <button class="primary" onclick="runMultiStopAndLegOpt()">2-Opt Stops &amp; Auto RL/GC</button>
+      <label class="file-btn" style="grid-column: span 2; background:#1e293b; border-style:dashed;">
+        Load Hazard / Land / Traffic GeoJSON (.json/.geojson)
+        <input type="file" id="hazard-import" accept=".json,.geojson" style="display:none" onchange="handleHazardGeoJson(event)" />
+      </label>
     </div>
-    <div class="autoroute-row">
-      <label>Res</label>
-      <select id="auto-res">
-        <option value="coarse">Coarse (chokepoints only)</option>
-        <option value="medium" selected>Medium (~55 NM)</option>
-        <option value="fine">Fine (~28 NM)</option>
-      </select>
-    </div>
-    <div class="autoroute-row" style="margin-top:8px;">
-      <button class="primary" style="flex:1;" onclick="runAutoRoute()">Generate Auto Route → Editable WPs</button>
-    </div>
-    <p style="font-size:10px; color:#64748b; margin-top:6px; line-height:1.35;">
-      Built-in Rotterdam↔Singapore (Suez/Cape). Global port-to-port via chokepoint graph + Dijkstra. Result is automatically converted to fully editable waypoints (drag, insert, RL/GC, XTE, export).
-    </p>
+    <div id="opt-status">Ready &bull; Add at least 2 ports/waypoints to optimize.</div>
   </div>
 
   <div class="stats-bar">
-    <span id="stat-wps">Waypoints: 0</span>
-    <span id="stat-dist">Total Distance: 0.00 NM</span>
+    <span id="stat-wps">WPs: 0</span>
+    <span id="stat-dist">Dist: 0.00 NM</span>
+    <span id="stat-eta">ETA: 0.0 h</span>
   </div>
 
   <div id="wp-list"></div>
@@ -245,19 +229,16 @@
     }
   }
 
-  function sampleField(x, y) {
+  function sampleGridLatLng(lat, lng) {
     if (!currentGrid) return null;
-    const latlng = map.containerPointToLatLng([x, y]);
-    const lat = latlng.lat;
-    let lng = latlng.lng;
-
     if (lat < currentGrid.s || lat > currentGrid.n) return null;
-    while (lng < currentGrid.w) lng += 360;
-    while (lng > currentGrid.e) lng -= 360;
-    if (lng < currentGrid.w || lng > currentGrid.e) return null;
+    let normLng = lng;
+    while (normLng < currentGrid.w) normLng += 360;
+    while (normLng > currentGrid.e) normLng -= 360;
+    if (normLng < currentGrid.w || normLng > currentGrid.e) return null;
 
     const fy = ((lat - currentGrid.s) / (currentGrid.n - currentGrid.s)) * (currentGrid.rows - 1);
-    const fx = ((lng - currentGrid.w) / (currentGrid.e - currentGrid.w)) * (currentGrid.cols - 1);
+    const fx = ((normLng - currentGrid.w) / (currentGrid.e - currentGrid.w)) * (currentGrid.cols - 1);
 
     const nr = Math.round(fy);
     const nc = Math.round(fx);
@@ -287,6 +268,12 @@
     const v = (1 - wy) * ((1 - wx) * v00 + wx * v10) + wy * ((1 - wx) * v01 + wx * v11);
     const speed = Math.sqrt(u * u + v * v);
     return { u: u, v: v, speed: speed };
+  }
+
+  function sampleField(x, y) {
+    if (!currentGrid) return null;
+    const latlng = map.containerPointToLatLng([x, y]);
+    return sampleGridLatLng(latlng.lat, latlng.lng);
   }
 
   function animateParticles() {
@@ -344,9 +331,10 @@
   }
 
   async function fetchCurrentField() {
-    if (!map.hasLayer(windyToggleLayer)) return;
     const statusEl = document.getElementById('current-status');
-    statusEl.innerHTML = '<b>Loading Ocean Currents...</b>';
+    if (map.hasLayer(windyToggleLayer)) {
+      statusEl.innerHTML = '<b>Loading Ocean Currents...</b>';
+    }
 
     const bounds = map.getBounds();
     const s = Math.max(-75, bounds.getSouth());
@@ -378,7 +366,6 @@
 
     try {
       for (let chunkIdx = 0; chunkIdx < chunks.length; chunkIdx++) {
-        if (!map.hasLayer(windyToggleLayer)) return;
         const ch = chunks[chunkIdx];
         const lats = ch.map(function(item) { return item.lat; }).join(',');
         const lngs = ch.map(function(item) { return item.lng; }).join(',');
@@ -405,10 +392,15 @@
 
       currentGrid = { rows: rows, cols: cols, s: s, n: n, w: w, e: e, uGrid: uGrid, vGrid: vGrid };
       if (particles.length === 0) initParticles();
-      statusEl.innerHTML = '<b>Ocean Surface Currents (kt)</b> &bull; ' + waterPoints + ' pts';
+      if (map.hasLayer(windyToggleLayer)) {
+        statusEl.innerHTML = '<b>Ocean Surface Currents (kt)</b> &bull; ' + waterPoints + ' pts';
+      }
+      renderAll();
     } catch (err) {
       console.warn('Windy current field error:', err);
-      statusEl.innerHTML = '<b>Currents API Rate-Limited &mdash; Pan to Retry</b>';
+      if (map.hasLayer(windyToggleLayer)) {
+        statusEl.innerHTML = '<b>Currents API Rate-Limited &mdash; Pan to Retry</b>';
+      }
     }
   }
 
@@ -456,387 +448,461 @@
 
   setTimeout(function() { map.invalidateSize(); resizeCanvas(); }, 250);
 
-  L.control.layers(
-    { 'Dark Nautical (Best for Currents)': cartoDark, 'OpenStreetMap': osmBase },
-    {
-      'OpenSeaMap Seamarks': openSeaMap,
-      'Ocean Currents (Windy Streamlines)': windyToggleLayer,
-      'AIS Traffic Density': aisDensityLayer
-    }
-  ).addTo(map);
-
   let waypoints = [];
   let historyStack = [];
   let redoStack = [];
   let activeDragIndex = null;
 
+  // Built-in regional coastal/hazard masks + user-loaded GeoJSON
+  let hazardFeatures = [
+    {
+      type: 'Feature',
+      properties: { kind: 'land', name: 'Indian Peninsula Coast Mask' },
+      geometry: {
+        type: 'Polygon',
+        coordinates: [[[75.1, 13.5], [77.5, 8.1], [80.3, 13.1], [79.0, 15.5], [75.1, 13.5]]]
+      }
+    },
+    {
+      type: 'Feature',
+      properties: { kind: 'traffic', name: 'High-Density Shipping Lane', density: 0.85 },
+      geometry: {
+        type: 'Polygon',
+        coordinates: [[[72.5, 11.2], [74.2, 11.2], [74.2, 12.6], [72.5, 12.6], [72.5, 11.2]]]
+      }
+    }
+  ];
+
+  const hazardLayer = L.layerGroup().addTo(map);
+  const isochroneLayer = L.layerGroup().addTo(map);
   const xteLayer = L.layerGroup().addTo(map);
   const routeLayer = L.layerGroup().addTo(map);
   const hoverPreviewLayer = L.layerGroup().addTo(map);
   const labelLayer = L.layerGroup().addTo(map);
   const handlesLayer = L.layerGroup().addTo(map);
 
-  // ==========================================
-  // MARITIME AUTOROUTING (Multi-Resolution)
-  // 1) Coarse: strategic chokepoint graph + Dijkstra
-  // 2) Fine: densify hops → editable waypoints
-  // Built-in: Rotterdam ↔ Singapore (Suez / Cape)
-  // Global: any port pair in PORTS via network
-  // ==========================================
-  const PORTS = {
-    NLRTM: { name: 'Rotterdam', lat: 51.95, lng: 4.14 },
-    SGSIN: { name: 'Singapore', lat: 1.264, lng: 103.840 },
-    CNSHA: { name: 'Shanghai', lat: 31.230, lng: 121.474 },
-    AEFUJ: { name: 'Fujairah', lat: 25.123, lng: 56.335 },
-    INCOK: { name: 'Cochin', lat: 9.967, lng: 76.267 },
-    EGPSD: { name: 'Port Said', lat: 31.265, lng: 32.302 },
-    EGSUZ: { name: 'Suez', lat: 29.966, lng: 32.550 },
-    GIB:   { name: 'Gibraltar', lat: 36.140, lng: -5.350 },
-    ZADUR: { name: 'Durban', lat: -29.869, lng: 31.025 },
-    USNYC: { name: 'New York', lat: 40.68, lng: -74.04 },
-    GBFXT: { name: 'Felixstowe', lat: 51.96, lng: 1.31 },
-    JPYOK: { name: 'Yokohama', lat: 35.44, lng: 139.65 },
-    AUMEL: { name: 'Melbourne', lat: -37.84, lng: 144.93 },
-    BRSSZ: { name: 'Santos', lat: -23.95, lng: -46.30 }
-  };
-
-  // Strategic ocean nodes (coarse resolution layer)
-  const STRATEGIC = {
-    dover:      { name: 'Dover Strait', lat: 51.05, lng: 1.45 },
-    channelW:   { name: 'English Channel W', lat: 49.90, lng: -2.50 },
-    biscay:     { name: 'Bay of Biscay', lat: 45.50, lng: -5.00 },
-    finisterre: { name: 'Cape Finisterre', lat: 42.90, lng: -9.50 },
-    gibraltar:  { name: 'Gibraltar Strait', lat: 36.00, lng: -5.50 },
-    alboran:    { name: 'Alboran Sea', lat: 36.20, lng: -2.50 },
-    malta:      { name: 'Malta approaches', lat: 35.90, lng: 14.50 },
-    crete:      { name: 'Crete S', lat: 34.50, lng: 25.00 },
-    portSaid:   { name: 'Port Said', lat: 31.26, lng: 32.30 },
-    suez:       { name: 'Suez', lat: 29.93, lng: 32.55 },
-    redSeaN:    { name: 'Red Sea N', lat: 27.00, lng: 34.20 },
-    redSeaMid:  { name: 'Red Sea Mid', lat: 22.00, lng: 37.50 },
-    bab:        { name: 'Bab el-Mandeb', lat: 12.55, lng: 43.30 },
-    aden:       { name: 'Gulf of Aden', lat: 12.80, lng: 48.00 },
-    arabian:    { name: 'Arabian Sea', lat: 15.00, lng: 60.00 },
-    hormuz:     { name: 'Strait of Hormuz', lat: 26.55, lng: 56.25 },
-    laccadive:  { name: 'Laccadive Sea', lat: 8.00, lng: 72.00 },
-    sriLankaS:  { name: 'Sri Lanka S', lat: 5.50, lng: 80.50 },
-    malaccaW:   { name: 'Malacca W', lat: 5.50, lng: 97.50 },
-    malacca:    { name: 'Malacca Strait', lat: 3.00, lng: 100.80 },
-    singapore:  { name: 'Singapore Strait', lat: 1.20, lng: 103.90 },
-    capeVerde:  { name: 'Cape Verde area', lat: 15.00, lng: -25.00 },
-    guinea:     { name: 'Gulf of Guinea', lat: 0.00, lng: 0.00 },
-    walvis:     { name: 'Walvis approaches', lat: -23.00, lng: 12.00 },
-    cape:       { name: 'Cape of Good Hope', lat: -34.35, lng: 18.45 },
-    agulhas:    { name: 'Agulhas', lat: -35.50, lng: 22.00 },
-    mozChannel: { name: 'Mozambique Channel', lat: -20.00, lng: 40.00 },
-    scs:        { name: 'South China Sea', lat: 10.00, lng: 112.00 },
-    taiwanS:    { name: 'Taiwan S', lat: 22.00, lng: 120.00 },
-    ecs:        { name: 'East China Sea', lat: 28.00, lng: 124.00 },
-    azores:     { name: 'Azores area', lat: 38.00, lng: -28.00 },
-    midAtl:     { name: 'Mid-Atlantic', lat: 30.00, lng: -40.00 },
-    caribbean:  { name: 'Caribbean approaches', lat: 20.00, lng: -70.00 },
-    capeHorn:   { name: 'Cape Horn approaches', lat: -56.00, lng: -67.00 },
-    tasman:     { name: 'Tasman Sea', lat: -35.00, lng: 155.00 },
-    javaSea:    { name: 'Java Sea', lat: -5.00, lng: 112.00 }
-  };
-
-  // High-quality hand-tuned sequences (preferred when available)
-  const PRESET_ROUTES = {
-    'NLRTM-SGSIN-suez': [
-      'NLRTM', 'dover', 'channelW', 'biscay', 'finisterre', 'gibraltar',
-      'alboran', 'malta', 'crete', 'portSaid', 'suez',
-      'redSeaN', 'redSeaMid', 'bab', 'aden',
-      'arabian', 'laccadive', 'sriLankaS', 'malaccaW', 'malacca', 'SGSIN'
-    ],
-    'SGSIN-NLRTM-suez': [
-      'SGSIN', 'malacca', 'malaccaW', 'sriLankaS', 'laccadive', 'arabian',
-      'aden', 'bab', 'redSeaMid', 'redSeaN', 'suez', 'portSaid',
-      'crete', 'malta', 'alboran', 'gibraltar', 'finisterre', 'biscay', 'channelW', 'dover', 'NLRTM'
-    ],
-    'NLRTM-SGSIN-cape': [
-      'NLRTM', 'dover', 'channelW', 'biscay', 'finisterre', 'capeVerde', 'guinea',
-      'walvis', 'cape', 'agulhas', 'mozChannel', 'arabian', 'laccadive',
-      'sriLankaS', 'malaccaW', 'malacca', 'SGSIN'
-    ],
-    'SGSIN-NLRTM-cape': [
-      'SGSIN', 'malacca', 'malaccaW', 'sriLankaS', 'laccadive', 'arabian',
-      'mozChannel', 'agulhas', 'cape', 'walvis', 'guinea', 'capeVerde',
-      'finisterre', 'biscay', 'channelW', 'dover', 'NLRTM'
-    ]
-  };
-
-  function resolveNode(key) {
-    if (PORTS[key]) return Object.assign({ id: key }, PORTS[key]);
-    if (STRATEGIC[key]) return Object.assign({ id: key }, STRATEGIC[key]);
-    return null;
-  }
-
-  function haversineNM(lat1, lon1, lat2, lon2) {
-    const R = 3440.065;
-    const toRad = Math.PI / 180;
-    const dLat = (lat2 - lat1) * toRad;
-    const dLon = (lon2 - lon1) * toRad;
-    const a = Math.sin(dLat / 2) * Math.sin(dLat / 2) +
-              Math.cos(lat1 * toRad) * Math.cos(lat2 * toRad) *
-              Math.sin(dLon / 2) * Math.sin(dLon / 2);
-    return 2 * R * Math.asin(Math.sqrt(Math.min(1, a)));
-  }
-
-  // Build undirected weighted graph of all nodes (ports + strategic)
-  function buildMaritimeGraph(viaPreference) {
-    const nodes = {};
-    Object.keys(PORTS).forEach(function(k) { nodes[k] = PORTS[k]; });
-    Object.keys(STRATEGIC).forEach(function(k) { nodes[k] = STRATEGIC[k]; });
-
-    // Explicit navigable edges (realistic shipping corridors)
-    const rawEdges = [
-      // NW Europe
-      ['NLRTM', 'dover'], ['NLRTM', 'channelW'], ['GBFXT', 'dover'],
-      ['dover', 'channelW'], ['channelW', 'biscay'], ['biscay', 'finisterre'],
-      ['finisterre', 'gibraltar'], ['finisterre', 'capeVerde'], ['finisterre', 'azores'],
-      // Med / Suez
-      ['gibraltar', 'alboran'], ['gibraltar', 'GIB'], ['alboran', 'malta'],
-      ['malta', 'crete'], ['crete', 'portSaid'], ['portSaid', 'EGPSD'],
-      ['portSaid', 'suez'], ['suez', 'EGSUZ'],
-      ['suez', 'redSeaN'], ['redSeaN', 'redSeaMid'], ['redSeaMid', 'bab'],
-      ['bab', 'aden'],
-      // Arabian / Persian Gulf
-      ['aden', 'arabian'], ['arabian', 'hormuz'], ['hormuz', 'AEFUJ'],
-      ['arabian', 'laccadive'], ['laccadive', 'INCOK'], ['laccadive', 'sriLankaS'],
-      // Malacca / SE Asia
-      ['sriLankaS', 'malaccaW'], ['malaccaW', 'malacca'], ['malacca', 'SGSIN'],
-      ['malacca', 'singapore'], ['singapore', 'SGSIN'],
-      ['SGSIN', 'scs'], ['scs', 'javaSea'], ['scs', 'taiwanS'],
-      ['taiwanS', 'ecs'], ['ecs', 'CNSHA'], ['ecs', 'JPYOK'],
-      // Cape of Good Hope corridor
-      ['capeVerde', 'guinea'], ['guinea', 'walvis'], ['walvis', 'cape'],
-      ['cape', 'ZADUR'], ['cape', 'agulhas'], ['agulhas', 'mozChannel'],
-      ['mozChannel', 'arabian'], ['mozChannel', 'laccadive'],
-      // Atlantic / Americas
-      ['azores', 'midAtl'], ['midAtl', 'caribbean'], ['caribbean', 'USNYC'],
-      ['finisterre', 'midAtl'], ['capeVerde', 'midAtl'],
-      ['cape', 'capeHorn'], ['capeHorn', 'BRSSZ'],
-      // Australia
-      ['javaSea', 'tasman'], ['tasman', 'AUMEL'], ['scs', 'tasman']
-    ];
-
-    const adj = {};
-    Object.keys(nodes).forEach(function(k) { adj[k] = []; });
-
-    function addEdge(a, b, weightMult) {
-      if (!nodes[a] || !nodes[b]) return;
-      const d = haversineNM(nodes[a].lat, nodes[a].lng, nodes[b].lat, nodes[b].lng);
-      const w = d * (weightMult || 1);
-      adj[a].push({ to: b, w: w });
-      adj[b].push({ to: a, w: w });
+  L.control.layers(
+    { 'Dark Nautical (Best for Currents)': cartoDark, 'OpenStreetMap': osmBase },
+    {
+      'OpenSeaMap Seamarks': openSeaMap,
+      'Ocean Currents (Windy Streamlines)': windyToggleLayer,
+      'AIS Traffic Density': aisDensityLayer,
+      'Land & Traffic Hazard Polygons': hazardLayer
     }
+  ).addTo(map);
 
-    rawEdges.forEach(function(e) { addEdge(e[0], e[1], 1); });
-
-    // Chokepoint preference: penalize the unwanted corridor so Dijkstra prefers the other
-    if (viaPreference === 'suez') {
-      // Make Cape corridor more expensive
-      [['capeVerde', 'guinea'], ['guinea', 'walvis'], ['walvis', 'cape'],
-       ['cape', 'agulhas'], ['agulhas', 'mozChannel']].forEach(function(e) {
-        // already added at 1×; re-add heavier parallel edges effectively by scaling existing
-      });
-      // Scale Cape-related edges in adj
-      Object.keys(adj).forEach(function(u) {
-        adj[u] = adj[u].map(function(edge) {
-          const capeNodes = { capeVerde:1, guinea:1, walvis:1, cape:1, agulhas:1, mozChannel:1 };
-          if (capeNodes[u] || capeNodes[edge.to]) {
-            return { to: edge.to, w: edge.w * 1.55 };
-          }
-          return edge;
-        });
-      });
-    } else if (viaPreference === 'cape') {
-      // Penalize Suez corridor
-      Object.keys(adj).forEach(function(u) {
-        adj[u] = adj[u].map(function(edge) {
-          const suezNodes = { portSaid:1, suez:1, redSeaN:1, redSeaMid:1, bab:1, EGPSD:1, EGSUZ:1 };
-          if (suezNodes[u] || suezNodes[edge.to]) {
-            return { to: edge.to, w: edge.w * 1.55 };
-          }
-          return edge;
-        });
-      });
-    }
-    // 'auto' = neutral weights
-
-    return { nodes: nodes, adj: adj };
-  }
-
-  // Dijkstra on the strategic graph
-  function dijkstraPath(graph, startKey, endKey) {
-    const adj = graph.adj;
-    if (!adj[startKey] || !adj[endKey]) return null;
-
-    const dist = {};
-    const prev = {};
-    const visited = {};
-    Object.keys(adj).forEach(function(k) { dist[k] = Infinity; prev[k] = null; });
-    dist[startKey] = 0;
-
-    // Simple O(n²) priority (graph is small ~50 nodes)
-    for (;;) {
-      let u = null;
-      let best = Infinity;
-      Object.keys(dist).forEach(function(k) {
-        if (!visited[k] && dist[k] < best) { best = dist[k]; u = k; }
-      });
-      if (u === null || u === endKey) break;
-      visited[u] = true;
-      (adj[u] || []).forEach(function(edge) {
-        if (visited[edge.to]) return;
-        const nd = dist[u] + edge.w;
-        if (nd < dist[edge.to]) {
-          dist[edge.to] = nd;
-          prev[edge.to] = u;
+  function renderHazards() {
+    hazardLayer.clearLayers();
+    hazardFeatures.forEach(function(feat) {
+      const kind = (feat.properties && feat.properties.kind) || 'land';
+      const isTraffic = kind === 'traffic';
+      L.geoJSON(feat, {
+        style: {
+          color: isTraffic ? '#f59e0b' : '#ef4444',
+          weight: 1.5,
+          dashArray: isTraffic ? '4, 4' : null,
+          fillColor: isTraffic ? '#f59e0b' : '#dc2626',
+          fillOpacity: isTraffic ? 0.14 : 0.22,
+          interactive: false
         }
+      }).addTo(hazardLayer);
+    });
+  }
+  renderHazards();
+
+  function handleHazardGeoJson(event) {
+    const file = event.target.files[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = function(e) {
+      try {
+        const parsed = JSON.parse(e.target.result);
+        const feats = parsed.type === 'FeatureCollection' ? parsed.features : [parsed];
+        feats.forEach(function(f) {
+          if (f && f.geometry) hazardFeatures.push(f);
+        });
+        renderHazards();
+        renderAll();
+        document.getElementById('opt-status').textContent = 'Loaded ' + feats.length + ' hazard/traffic polygon(s).';
+      } catch (err) {
+        document.getElementById('opt-status').textContent = 'Invalid GeoJSON file.';
+      }
+      event.target.value = '';
+    };
+    reader.readAsText(file);
+  }
+
+  // ==========================================
+  // 1. CURRENT-AWARE COST & ISOCHRONE ENGINE
+  // ==========================================
+  function computeCurrentLegCost(wpA, wpB, vesselSpeedKnots) {
+    const fromPt = turf.point([wpA.lng, wpA.lat]);
+    const toPt = turf.point([wpB.lng, wpB.lat]);
+    const mode = wpB.legType || 'RL';
+    const distNM = mode === 'RL'
+      ? turf.rhumbDistance(fromPt, toPt, { units: 'nauticalmiles' })
+      : turf.distance(fromPt, toPt, { units: 'nauticalmiles' });
+    const courseDeg = mode === 'RL'
+      ? (turf.rhumbBearing(fromPt, toPt) + 360) % 360
+      : (turf.bearing(fromPt, toPt) + 360) % 360;
+    const courseRad = (courseDeg * Math.PI) / 180;
+
+    // Sample 3 points along leg for current vector
+    const samples = [0.25, 0.5, 0.75];
+    let sumU = 0, sumV = 0, valid = 0;
+    samples.forEach(function(t) {
+      const lat = wpA.lat + (wpB.lat - wpA.lat) * t;
+      const lng = wpA.lng + (wpB.lng - wpA.lng) * t;
+      const vec = sampleGridLatLng(lat, lng);
+      if (vec) {
+        sumU += vec.u;
+        sumV += vec.v;
+        valid++;
+      }
+    });
+
+    const u = valid > 0 ? sumU / valid : 0;
+    const v = valid > 0 ? sumV / valid : 0;
+
+    const hx = Math.sin(courseRad), hy = Math.cos(courseRad);
+    const cAlong = u * hx + v * hy;
+    const cCross = Math.abs(u * hy - v * hx);
+
+    const crabTerm = Math.max(0.2, 1 - Math.pow(Math.min(0.9, cCross / Math.max(1, vesselSpeedKnots)), 2));
+    const groundSpeed = Math.max(1.5, vesselSpeedKnots * Math.sqrt(crabTerm) + cAlong);
+    const timeHours = distNM / groundSpeed;
+    const fuelIndex = Math.pow(vesselSpeedKnots, 3) * timeHours;
+
+    return { distNM: distNM, groundSpeed: groundSpeed, timeHours: timeHours, fuelIndex: fuelIndex, cAlong: cAlong };
+  }
+
+  function buildIsochroneRing(originWp, vesselSpeedKnots, stepHours) {
+    const ring = [];
+    for (let brg = 0; brg < 360; brg += 15) {
+      const probe = turf.destination(turf.point([originWp.lng, originWp.lat]), vesselSpeedKnots * stepHours, brg, { units: 'nauticalmiles' });
+      const cand = { lat: probe.geometry.coordinates[1], lng: probe.geometry.coordinates[0], legType: 'GC' };
+      const cost = computeCurrentLegCost(originWp, cand, vesselSpeedKnots);
+      const actualDist = cost.groundSpeed * stepHours;
+      const adjusted = turf.destination(turf.point([originWp.lng, originWp.lat]), actualDist, brg, { units: 'nauticalmiles' });
+      ring.push([adjusted.geometry.coordinates[1], adjusted.geometry.coordinates[0]]);
+    }
+    ring.push(ring[0]);
+    return ring;
+  }
+
+  // ==========================================
+  // 2. LAND & HAZARD AVOIDANCE + XTE CHECK
+  // ==========================================
+  function getLandPolygons() {
+    return hazardFeatures.filter(function(f) {
+      return !f.properties || f.properties.kind !== 'traffic';
+    });
+  }
+
+  function getTrafficPolygons() {
+    return hazardFeatures.filter(function(f) {
+      return f.properties && f.properties.kind === 'traffic';
+    });
+  }
+
+  function isPointInLand(lat, lng) {
+    const lands = getLandPolygons();
+    if (lands.length === 0) return false;
+    const pt = turf.point([lng, lat]);
+    return lands.some(function(f) {
+      try { return turf.booleanPointInPolygon(pt, f); } catch (e) { return false; }
+    });
+  }
+
+  function segmentCrossesLand(a, b) {
+    const lands = getLandPolygons();
+    if (lands.length === 0) return false;
+    const line = turf.lineString([[a.lng, a.lat], [b.lng, b.lat]]);
+    return lands.some(function(f) {
+      try { return turf.booleanIntersects(line, f); } catch (e) { return false; }
+    });
+  }
+
+  function isXteClearOfLand(wpA, wpB, xteNM) {
+    const lands = getLandPolygons();
+    if (!xteNM || lands.length === 0) return true;
+    try {
+      const line = turf.lineString([[wpA.lng, wpA.lat], [wpB.lng, wpB.lat]]);
+      const corridor = turf.buffer(line, xteNM, { units: 'nauticalmiles' });
+      return !lands.some(function(f) {
+        try { return turf.booleanIntersects(corridor, f); } catch (e) { return false; }
+      });
+    } catch (e) {
+      return true;
+    }
+  }
+
+  // ==========================================
+  // 4. TRAFFIC & WEATHER PENALTY COST
+  // ==========================================
+  function computePenalizedLegCost(wpA, wpB, objective, vesselSpeedKnots, trafficWeight, weatherWeight) {
+    const base = computeCurrentLegCost(wpA, wpB, vesselSpeedKnots);
+    if (segmentCrossesLand(wpA, wpB)) return Infinity;
+
+    const trafficZones = getTrafficPolygons();
+    let trafficFactor = 0;
+    if (trafficZones.length > 0 && trafficWeight > 0) {
+      const line = turf.lineString([[wpA.lng, wpA.lat], [wpB.lng, wpB.lat]]);
+      trafficZones.forEach(function(zone) {
+        try {
+          if (turf.booleanIntersects(line, zone)) {
+            const density = Number((zone.properties && zone.properties.density) || 0.5);
+            trafficFactor += Math.max(0, Math.min(1, density));
+          }
+        } catch (e) {}
       });
     }
 
-    if (dist[endKey] === Infinity) return null;
+    const currentStress = Math.abs(vesselSpeedKnots - base.groundSpeed) / Math.max(1, vesselSpeedKnots);
 
-    const path = [];
-    let cur = endKey;
-    while (cur) {
-      path.push(cur);
-      cur = prev[cur];
-    }
-    path.reverse();
-    return path;
+    if (objective === 'distance') return base.distNM;
+    if (objective === 'fuel') return base.fuelIndex + trafficWeight * base.distNM * 50 * trafficFactor;
+    if (objective === 'time') return base.timeHours;
+
+    // 'balanced': combines transit time, traffic lane avoidance, and adverse current/weather penalty
+    return base.timeHours +
+      trafficWeight * (base.distNM * 0.12 * trafficFactor) +
+      weatherWeight * (base.timeHours * currentStress * 1.5);
   }
 
-  // Densify strategic sequence → fine waypoints (multi-res fine layer)
-  function densifyRoute(nodeKeys, targetNM) {
-    const points = [];
-    for (let i = 0; i < nodeKeys.length; i++) {
-      const node = resolveNode(nodeKeys[i]);
-      if (!node) continue;
-      if (i === 0) {
-        points.push({ lat: node.lat, lng: node.lng, name: node.name || nodeKeys[i] });
-        continue;
-      }
-      const prev = points[points.length - 1];
-      const dist = haversineNM(prev.lat, prev.lng, node.lat, node.lng);
-      if (dist <= targetNM * 1.2 || targetNM <= 0) {
-        points.push({ lat: node.lat, lng: node.lng, name: node.name || nodeKeys[i] });
-        continue;
-      }
-      const from = turf.point([prev.lng, prev.lat]);
-      const to = turf.point([node.lng, node.lat]);
-      const n = Math.max(2, Math.ceil(dist / targetNM));
-      const line = turf.greatCircle(from, to, { npoints: n + 1 });
-      const coords = (line.geometry && line.geometry.type === 'LineString')
-        ? line.geometry.coordinates
-        : [[prev.lng, prev.lat], [node.lng, node.lat]];
-      for (let j = 1; j < coords.length; j++) {
-        const c = coords[j];
-        const isLast = j === coords.length - 1;
-        points.push({
-          lat: c[1],
-          lng: c[0],
-          name: isLast ? (node.name || nodeKeys[i]) : ('WP' + String(points.length + 1).padStart(3, '0'))
-        });
-      }
-    }
-    return points;
-  }
+  // ==========================================
+  // COMBINED A* GRID PATHFINDER + LINE-OF-SIGHT SMOOTHING
+  // ==========================================
+  function computeOptimalLegPath(startWp, endWp, options) {
+    const gridSize = 24;
+    const directDist = turf.distance(turf.point([startWp.lng, startWp.lat]), turf.point([endWp.lng, endWp.lat]), { units: 'nauticalmiles' });
+    const padDeg = Math.max(0.8, Math.min(4.0, (directDist / 60) * 0.35));
 
-  /** Convert densified points → full editable waypoint objects and load them */
-  function loadAutorouteAsEditableWaypoints(densified, fromKey, toKey, viaLabel) {
-    saveSnapshot();
-    const defaultMode = document.getElementById('default-mode').value;
-    const defaultXte = parseFloat(document.getElementById('default-xte').value) || 0.5;
+    const minLat = Math.min(startWp.lat, endWp.lat) - padDeg;
+    const maxLat = Math.max(startWp.lat, endWp.lat) + padDeg;
+    const minLng = Math.min(startWp.lng, endWp.lng) - padDeg;
+    const maxLng = Math.max(startWp.lng, endWp.lng) + padDeg;
 
-    waypoints = densified.map(function(p, i) {
+    const cellLat = (maxLat - minLat) / gridSize;
+    const cellLng = (maxLng - minLng) / gridSize;
+
+    function toCell(lat, lng) {
       return {
-        id: String(Date.now()) + '_' + i + '_' + Math.random().toString(36).slice(2, 7),
-        name: p.name || ('WP' + String(i + 1).padStart(3, '0')),
-        lat: p.lat,
-        lng: p.lng,
-        legType: defaultMode,
-        xtePort: defaultXte,
-        xteStbd: defaultXte
+        r: Math.max(0, Math.min(gridSize - 1, Math.floor((lat - minLat) / cellLat))),
+        c: Math.max(0, Math.min(gridSize - 1, Math.floor((lng - minLng) / cellLng)))
+      };
+    }
+    function toPoint(r, c) {
+      return {
+        lat: minLat + (r + 0.5) * cellLat,
+        lng: minLng + (c + 0.5) * cellLng,
+        legType: options.defaultMode,
+        xtePort: options.defaultXte,
+        xteStbd: options.defaultXte
+      };
+    }
+
+    const start = toCell(startWp.lat, startWp.lng);
+    const goal = toCell(endWp.lat, endWp.lng);
+    const key = function(r, c) { return r + ',' + c; };
+
+    const blocked = Array.from({ length: gridSize }, function(_, r) {
+      return Array.from({ length: gridSize }, function(_, c) {
+        if ((r === start.r && c === start.c) || (r === goal.r && c === goal.c)) return false;
+        const p = toPoint(r, c);
+        return isPointInLand(p.lat, p.lng);
+      });
+    });
+
+    const open = [{ r: start.r, c: start.c, f: 0 }];
+    const cameFrom = new Map();
+    const gScore = new Map([[key(start.r, start.c), 0]]);
+    const dirs = [[-1,0],[1,0],[0,-1],[0,1],[-1,-1],[-1,1],[1,-1],[1,1]];
+
+    while (open.length > 0) {
+      open.sort(function(a, b) { return a.f - b.f; });
+      const curr = open.shift();
+      const cKey = key(curr.r, curr.c);
+
+      if (curr.r === goal.r && curr.c === goal.c) {
+        const raw = [startWp];
+        const chain = [];
+        let trace = cKey;
+        while (cameFrom.has(trace)) {
+          const parts = trace.split(',').map(Number);
+          if (!(parts[0] === goal.r && parts[1] === goal.c)) {
+            chain.push(toPoint(parts[0], parts[1]));
+          }
+          trace = cameFrom.get(trace);
+        }
+        chain.reverse().forEach(function(p) { raw.push(p); });
+        raw.push(endWp);
+
+        // String-pulling / line-of-sight smoothing when cost does not worsen
+        const smoothed = [raw[0]];
+        let i = 0;
+        while (i < raw.length - 1) {
+          let farthest = i + 1;
+          for (let j = raw.length - 1; j > i + 1; j--) {
+            if (!segmentCrossesLand(raw[i], raw[j])) {
+              const directCost = computePenalizedLegCost(raw[i], raw[j], options.objective, options.vesselSpeed, options.trafficWeight, options.weatherWeight);
+              let chainCost = 0;
+              for (let m = i; m < j; m++) {
+                chainCost += computePenalizedLegCost(raw[m], raw[m + 1], options.objective, options.vesselSpeed, options.trafficWeight, options.weatherWeight);
+              }
+              if (directCost <= chainCost * 1.03) {
+                farthest = j;
+                break;
+              }
+            }
+          }
+          smoothed.push(raw[farthest]);
+          i = farthest;
+        }
+        return smoothed;
+      }
+
+      const currPt = (curr.r === start.r && curr.c === start.c) ? startWp : toPoint(curr.r, curr.c);
+
+      for (let d = 0; d < dirs.length; d++) {
+        const nr = curr.r + dirs[d][0];
+        const nc = curr.c + dirs[d][1];
+        if (nr < 0 || nr >= gridSize || nc < 0 || nc >= gridSize || blocked[nr][nc]) continue;
+
+        const nextPt = (nr === goal.r && nc === goal.c) ? endWp : toPoint(nr, nc);
+        const edgeCost = computePenalizedLegCost(currPt, nextPt, options.objective, options.vesselSpeed, options.trafficWeight, options.weatherWeight);
+        if (!isFinite(edgeCost)) continue;
+
+        const nKey = key(nr, nc);
+        const tentativeG = (gScore.get(cKey) ?? Infinity) + edgeCost;
+        if (tentativeG < (gScore.get(nKey) ?? Infinity)) {
+          cameFrom.set(nKey, cKey);
+          gScore.set(nKey, tentativeG);
+          const remDist = turf.distance(turf.point([nextPt.lng, nextPt.lat]), turf.point([endWp.lng, endWp.lat]), { units: 'nauticalmiles' });
+          const h = options.objective === 'distance' ? remDist : (remDist / (options.vesselSpeed + 2.5));
+          open.push({ r: nr, c: nc, f: tentativeG + h });
+        }
+      }
+    }
+
+    return [startWp, endWp];
+  }
+
+  // ==========================================
+  // 3. MULTI-WAYPOINT 2-OPT & AUTO RL/GC SELECTION
+  // ==========================================
+  function autoSelectLegModes(wps) {
+    return wps.map(function(wp, idx) {
+      if (idx === 0) return wp;
+      const prev = wps[idx - 1];
+      const fromPt = turf.point([prev.lng, prev.lat]);
+      const toPt = turf.point([wp.lng, wp.lat]);
+      const rlDist = turf.rhumbDistance(fromPt, toPt, { units: 'nauticalmiles' });
+      const gcDist = turf.distance(fromPt, toPt, { units: 'nauticalmiles' });
+      const savingsPct = rlDist > 0 ? ((rlDist - gcDist) / rlDist) * 100 : 0;
+      return Object.assign({}, wp, {
+        legType: (rlDist >= 120 && savingsPct >= 1.2) ? 'GC' : 'RL'
+      });
+    });
+  }
+
+  function optimizeWaypointOrder2Opt(wps, options) {
+    if (wps.length < 4) return wps.slice();
+    function routeScore(list) {
+      let sum = 0;
+      for (let i = 0; i < list.length - 1; i++) {
+        const c = computePenalizedLegCost(list[i], list[i + 1], options.objective, options.vesselSpeed, options.trafficWeight, options.weatherWeight);
+        sum += isFinite(c) ? c : 1e6;
+      }
+      return sum;
+    }
+
+    let best = wps.slice();
+    let bestCost = routeScore(best);
+    let improved = true;
+
+    while (improved) {
+      improved = false;
+      for (let i = 1; i < best.length - 2; i++) {
+        for (let k = i + 1; k < best.length - 1; k++) {
+          const candidate = best.slice();
+          const reversed = candidate.slice(i, k + 1).reverse();
+          Array.prototype.splice.apply(candidate, [i, k - i + 1].concat(reversed));
+          const c = routeScore(candidate);
+          if (c < bestCost - 1e-6) {
+            best = candidate;
+            bestCost = c;
+            improved = true;
+          }
+        }
+      }
+    }
+    return best;
+  }
+
+  function getOptimizerOptions() {
+    return {
+      objective: document.getElementById('opt-objective').value,
+      vesselSpeed: parseFloat(document.getElementById('vessel-speed').value) || 14,
+      trafficWeight: parseFloat(document.getElementById('weight-traffic').value) || 0,
+      weatherWeight: parseFloat(document.getElementById('weight-weather').value) || 0,
+      defaultMode: document.getElementById('default-mode').value,
+      defaultXte: parseFloat(document.getElementById('default-xte').value) || 0.5
+    };
+  }
+
+  async function runOptimalRouting() {
+    if (waypoints.length < 2) {
+      document.getElementById('opt-status').textContent = 'Place at least Port A (start) and Port B (end) first.';
+      return;
+    }
+    const statusEl = document.getElementById('opt-status');
+    statusEl.textContent = 'Sampling ocean currents & running A* optimizer...';
+
+    if (!currentGrid) {
+      await fetchCurrentField();
+    }
+
+    saveSnapshot();
+    const opts = getOptimizerOptions();
+    const portA = waypoints[0];
+    const portB = waypoints[waypoints.length - 1];
+
+    const optimized = computeOptimalLegPath(portA, portB, opts);
+    const withModes = autoSelectLegModes(optimized);
+
+    waypoints = withModes.map(function(wp, idx) {
+      return {
+        id: wp.id || (String(Date.now()) + Math.random()),
+        name: idx === 0 ? portA.name : (idx === withModes.length - 1 ? portB.name : ('OPT' + String(idx).padStart(2, '0'))),
+        lat: wp.lat,
+        lng: wp.lng,
+        legType: wp.legType || opts.defaultMode,
+        xtePort: wp.xtePort ?? opts.defaultXte,
+        xteStbd: wp.xteStbd ?? opts.defaultXte
       };
     });
 
-    const fromName = (PORTS[fromKey] && PORTS[fromKey].name) || fromKey;
-    const toName = (PORTS[toKey] && PORTS[toKey].name) || toKey;
-    document.getElementById('route-name').value =
-      (fromName + '_to_' + toName + '_' + viaLabel).replace(/\s+/g, '_');
-
     renderAll();
-    if (waypoints.length > 0) {
-      map.fitBounds(L.latLngBounds(waypoints.map(function(w) { return [w.lat, w.lng]; })), { padding: [40, 40] });
-    }
+    statusEl.textContent = 'Optimized (' + opts.objective.toUpperCase() + ') across ' + (waypoints.length - 1) + ' leg(s).';
   }
 
-  function runAutoRoute() {
-    const fromKey = document.getElementById('auto-from').value;
-    const toKey = document.getElementById('auto-to').value;
-    const via = document.getElementById('auto-via').value;
-    const res = document.getElementById('auto-res').value;
-
-    if (fromKey === toKey) {
-      alert('From and To must be different ports.');
+  function runMultiStopAndLegOpt() {
+    if (waypoints.length < 2) {
+      document.getElementById('opt-status').textContent = 'Add waypoints first to run 2-opt & leg-mode selection.';
       return;
     }
-    if (fromKey === 'custom' || toKey === 'custom') {
-      alert('Select named ports for autorouting. Custom map-click endpoints can be added later.');
-      return;
-    }
-    if (!PORTS[fromKey] || !PORTS[toKey]) {
-      alert('Port not found in the built-in database.');
-      return;
-    }
-
-    // 1) Prefer hand-tuned preset for flagship Rotterdam ↔ Singapore
-    let sequence = null;
-    const viaKey = (via === 'auto') ? 'suez' : via;
-    const presetId = fromKey + '-' + toKey + '-' + viaKey;
-    if (PRESET_ROUTES[presetId]) {
-      sequence = PRESET_ROUTES[presetId].slice();
-    } else if (via === 'auto' && PRESET_ROUTES[fromKey + '-' + toKey + '-suez']) {
-      sequence = PRESET_ROUTES[fromKey + '-' + toKey + '-suez'].slice();
-    }
-
-    // 2) Otherwise run Dijkstra on the strategic chokepoint graph
-    let viaLabel = viaKey === 'cape' ? 'Cape' : 'Suez';
-    if (!sequence) {
-      const graph = buildMaritimeGraph(via === 'auto' ? 'auto' : via);
-      sequence = dijkstraPath(graph, fromKey, toKey);
-      if (!sequence || sequence.length < 2) {
-        // Last resort: direct densified GC (still becomes editable WPs)
-        sequence = [fromKey, toKey];
-        viaLabel = 'Direct';
-      } else {
-        // Detect which corridor was chosen when via=auto
-        const joined = sequence.join('|');
-        if (joined.indexOf('suez') !== -1 || joined.indexOf('portSaid') !== -1 || joined.indexOf('bab') !== -1) {
-          viaLabel = 'Suez';
-        } else if (joined.indexOf('cape') !== -1 || joined.indexOf('agulhas') !== -1) {
-          viaLabel = 'Cape';
-        } else {
-          viaLabel = 'Network';
-        }
-      }
-    }
-
-    const spacing = res === 'coarse' ? 9999 : (res === 'fine' ? 28 : 55);
-    const densified = densifyRoute(sequence, spacing);
-
-    if (densified.length < 2) {
-      alert('Could not build a navigable sequence.');
-      return;
-    }
-
-    // 3) Automatic conversion → fully editable waypoints (drag / insert / RL-GC / XTE / export)
-    loadAutorouteAsEditableWaypoints(densified, fromKey, toKey, viaLabel);
+    saveSnapshot();
+    const opts = getOptimizerOptions();
+    const ordered = optimizeWaypointOrder2Opt(waypoints, opts);
+    waypoints = autoSelectLegModes(ordered);
+    renderAll();
+    document.getElementById('opt-status').textContent = 'Applied 2-opt stop ordering & automatic RL/GC leg selection.';
   }
 
+  // ==========================================
+  // UNDO / REDO & PROXIMITY EDITING
+  // ==========================================
   function saveSnapshot() {
     historyStack.push(JSON.stringify(waypoints));
     if (historyStack.length > 50) historyStack.shift();
@@ -870,11 +936,6 @@
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'y') { e.preventDefault(); redo(); }
   });
 
-  // ==========================================
-  // POINT-TO-SEGMENT PROXIMITY DETECTION (VICINITY INSERTION)
-  // ==========================================
-  // Finds the closest route leg in screen pixels to cursor (clickLatLng).
-  // Returns { insertIndex, distPx, snappedLatLng } if within thresholdPx, else null.
   function findNearestLegInVicinity(clickLatLng, thresholdPx) {
     if (waypoints.length < 2) return null;
     const p = map.latLngToContainerPoint(clickLatLng);
@@ -882,7 +943,6 @@
 
     for (let i = 0; i < waypoints.length - 1; i++) {
       const leg = computeLegGeometry(waypoints[i], waypoints[i + 1]);
-      // Test against every polyline sub-segment (handles both straight RL and curved GC legs!)
       for (let s = 0; s < leg.coords.length - 1; s++) {
         const a = map.latLngToContainerPoint(leg.coords[s]);
         const b = map.latLngToContainerPoint(leg.coords[s + 1]);
@@ -903,7 +963,6 @@
         const dy = p.y - projY;
         const distPx = Math.sqrt(dx * dx + dy * dy);
 
-        // Ignore clicks right on top of existing endpoints (< 12px) so dragging nodes isn't hijacked
         const distToStart = Math.hypot(p.x - map.latLngToContainerPoint([waypoints[i].lat, waypoints[i].lng]).x,
                                        p.y - map.latLngToContainerPoint([waypoints[i].lat, waypoints[i].lng]).y);
         const distToEnd = Math.hypot(p.x - map.latLngToContainerPoint([waypoints[i + 1].lat, waypoints[i + 1].lng]).x,
@@ -923,8 +982,6 @@
     return best;
   }
 
-  // Click map: if within 45 pixels of an existing leg between two waypoints, INSERT there!
-  // Otherwise, append at the end of the route.
   map.on('click', function(e) {
     if (activeDragIndex !== null) return;
     saveSnapshot();
@@ -947,9 +1004,10 @@
         xteStbd: targetLeg ? targetLeg.xteStbd : defaultXte
       });
     } else {
+      const label = waypoints.length === 0 ? 'PORT_A' : ('WP' + String(waypoints.length + 1).padStart(3, '0'));
       waypoints.push({
         id: String(Date.now()) + Math.random(),
-        name: 'WP' + String(waypoints.length + 1).padStart(3, '0'),
+        name: label,
         lat: e.latlng.lat,
         lng: e.latlng.lng,
         legType: defaultMode,
@@ -961,7 +1019,6 @@
     renderAll();
   });
 
-  // Live visual rubber-band preview when hovering in the vicinity between two waypoints
   map.on('mousemove', function(e) {
     if (activeDragIndex !== null) {
       hoverPreviewLayer.clearLayers();
@@ -978,7 +1035,6 @@
       const wpPrev = waypoints[idx - 1];
       const wpNext = waypoints[idx];
 
-      // Draw dashed preview legs showing exact insertion split before you even click
       L.polyline([[wpPrev.lat, wpPrev.lng], [e.latlng.lat, e.latlng.lng], [wpNext.lat, wpNext.lng]], {
         color: '#38bdf8',
         weight: 2,
@@ -1068,33 +1124,60 @@
 
   function renderAll(updateSidebar) {
     if (updateSidebar === undefined) updateSidebar = true;
+    isochroneLayer.clearLayers();
     xteLayer.clearLayers();
     routeLayer.clearLayers();
     labelLayer.clearLayers();
     handlesLayer.clearLayers();
 
+    const vesselSpeed = parseFloat(document.getElementById('vessel-speed').value) || 14;
     let totalDist = 0;
+    let totalHours = 0;
+
+    if (document.getElementById('show-isochrones').checked && waypoints.length > 0) {
+      [3, 6, 9, 12].forEach(function(hrs, idx) {
+        const ring = buildIsochroneRing(waypoints[0], vesselSpeed, hrs);
+        L.polygon(ring, {
+          color: '#38bdf8',
+          weight: 1,
+          dashArray: '3, 4',
+          fillOpacity: 0.03 * (4 - idx),
+          interactive: false
+        }).addTo(isochroneLayer);
+      });
+    }
 
     for (let i = 0; i < waypoints.length - 1; i++) {
       (function(idx) {
         const wpA = waypoints[idx];
         const wpB = waypoints[idx + 1];
         const leg = computeLegGeometry(wpA, wpB);
+        const curCost = computeCurrentLegCost(wpA, wpB, vesselSpeed);
         totalDist += leg.distNM;
+        totalHours += curCost.timeHours;
 
         const maxXte = Math.max(wpB.xtePort || 0, wpB.xteStbd || 0);
+        const xteClear = isXteClearOfLand(wpA, wpB, maxXte);
+        const legClear = !segmentCrossesLand(wpA, wpB);
+
         if (maxXte > 0 && leg.distNM > 0.01) {
           try {
             const lineGeo = turf.lineString(leg.coords.map(function(c) { return [c[1], c[0]]; }));
             const corridor = turf.buffer(lineGeo, maxXte, { units: 'nauticalmiles' });
             L.geoJSON(corridor, {
-              style: { color: '#38bdf8', weight: 1, fillColor: '#38bdf8', fillOpacity: 0.14, interactive: false }
+              style: {
+                color: xteClear ? '#38bdf8' : '#ef4444',
+                weight: 1,
+                fillColor: xteClear ? '#38bdf8' : '#ef4444',
+                fillOpacity: 0.14,
+                interactive: false
+              }
             }).addTo(xteLayer);
           } catch (err) {}
         }
 
         L.polyline(leg.coords, {
-          color: leg.mode === 'GC' ? '#f97316' : '#ef4444',
+          color: !legClear ? '#f43f5e' : (leg.mode === 'GC' ? '#f97316' : '#10b981'),
           weight: 3,
           dashArray: leg.mode === 'GC' ? '6, 4' : null
         }).addTo(routeLayer);
@@ -1105,15 +1188,15 @@
 
         const badgeIcon = L.divIcon({
           className: '',
-          html: '<div class="leg-label-icon" title="Click to toggle RL/GC"><b>' + leg.mode + '</b> ' + leg.distNM.toFixed(1) + ' NM | ' + bearingText + '</div>',
-          iconSize: [125, 22],
-          iconAnchor: [62, -8]
+          html: '<div class="leg-label-icon" title="Click to toggle RL/GC"><b>' + leg.mode + '</b> ' + leg.distNM.toFixed(1) + ' NM | ' + bearingText + ' | SOG ' + curCost.groundSpeed.toFixed(1) + 'kt</div>',
+          iconSize: [165, 22],
+          iconAnchor: [82, -8]
         });
         const badgeMarker = L.marker(leg.midLatLng, { icon: badgeIcon }).addTo(labelLayer);
         badgeMarker.on('click', function(e) { L.DomEvent.stopPropagation(e); toggleLegMode(idx + 1); });
 
         const ghost = L.circleMarker(leg.midLatLng, {
-          radius: 5, color: '#ef4444', fillColor: '#ffffff', fillOpacity: 0.9, weight: 1.5
+          radius: 5, color: '#38bdf8', fillColor: '#ffffff', fillOpacity: 0.9, weight: 1.5
         }).addTo(handlesLayer);
 
         ghost.on('mousedown', function(e) {
@@ -1163,14 +1246,16 @@
       });
     });
 
-    document.getElementById('stat-wps').textContent = 'Waypoints: ' + waypoints.length;
-    document.getElementById('stat-dist').textContent = 'Total Distance: ' + totalDist.toFixed(2) + ' NM';
+    document.getElementById('stat-wps').textContent = 'WPs: ' + waypoints.length;
+    document.getElementById('stat-dist').textContent = 'Dist: ' + totalDist.toFixed(2) + ' NM';
+    document.getElementById('stat-eta').textContent = 'ETA: ' + totalHours.toFixed(1) + ' h';
 
     if (updateSidebar) renderSidebar();
   }
 
   function renderSidebar() {
     const list = document.getElementById('wp-list');
+    const vesselSpeed = parseFloat(document.getElementById('vessel-speed').value) || 14;
     list.innerHTML = '';
 
     waypoints.forEach(function(wp, idx) {
@@ -1180,25 +1265,31 @@
       let legHtml = '';
       if (idx > 0) {
         const leg = computeLegGeometry(waypoints[idx - 1], wp);
+        const curCost = computeCurrentLegCost(waypoints[idx - 1], wp, vesselSpeed);
+        const maxXte = Math.max(wp.xtePort || 0, wp.xteStbd || 0);
+        const xteClear = isXteClearOfLand(waypoints[idx - 1], wp, maxXte);
+        const warnTag = xteClear ? '' : '<span class="xte-warn">&#9888; XTE Hazard</span>';
+
         legHtml =
           '<div class="leg-info">' +
-            '<span>Leg ' + idx + ': <b>' + leg.distNM.toFixed(2) + ' NM</b> (' + leg.initBearing.toFixed(1) + '&deg; T)</span>' +
-            '<span class="leg-badge ' + wp.legType + '" onclick="toggleLegMode(' + idx + ')">' + (wp.legType === 'RL' ? 'Rhumb' : 'Great Circle') + '</span>' +
+            '<span>Leg ' + idx + ': <b>' + leg.distNM.toFixed(1) + ' NM</b> &bull; SOG <b>' + curCost.groundSpeed.toFixed(1) + 'kt</b> (' + curCost.timeHours.toFixed(1) + 'h)</span>' +
+            '<span class="leg-badge ' + wp.legType + '" onclick="toggleLegMode(' + idx + ')">' + (wp.legType === 'RL' ? 'Rhumb' : 'GC') + '</span>' +
           '</div>' +
-          '<div style="display:flex; gap:6px; margin-top:5px; font-size:11px; color:#94a3b8;">' +
-            '<label>XTE Port (NM): <input type="number" step="0.1" min="0" value="' + wp.xtePort + '" style="width:55px;" onchange="updateWpField(' + idx + ', \'xtePort\', parseFloat(this.value)||0)"></label>' +
-            '<label>XTE Stbd (NM): <input type="number" step="0.1" min="0" value="' + wp.xteStbd + '" style="width:55px;" onchange="updateWpField(' + idx + ', \'xteStbd\', parseFloat(this.value)||0)"></label>' +
+          '<div style="display:flex; justify-content:space-between; align-items:center; gap:6px; margin-top:5px; font-size:11px; color:#94a3b8;">' +
+            '<label>XTE Port: <input type="number" step="0.1" min="0" value="' + wp.xtePort + '" style="width:52px;" onchange="updateWpField(' + idx + ', 'xtePort', parseFloat(this.value)||0)"></label>' +
+            '<label>XTE Stbd: <input type="number" step="0.1" min="0" value="' + wp.xteStbd + '" style="width:52px;" onchange="updateWpField(' + idx + ', 'xteStbd', parseFloat(this.value)||0)"></label>' +
+            warnTag +
           '</div>';
       }
 
       card.innerHTML =
         '<div class="wp-card-top">' +
-          '<input type="text" value="' + wp.name + '" onchange="updateWpField(' + idx + ', \'name\', this.value)" />' +
+          '<input type="text" value="' + wp.name + '" onchange="updateWpField(' + idx + ', 'name', this.value)" />' +
           '<button onclick="deleteWaypoint(' + idx + ')" style="color:#fca5a5; padding:2px 6px;">&#10005;</button>' +
         '</div>' +
         '<div style="display:flex; gap:6px;">' +
-          '<input type="number" step="0.0001" value="' + wp.lat.toFixed(5) + '" style="width:50%;" onchange="updateWpField(' + idx + ', \'lat\', parseFloat(this.value))" />' +
-          '<input type="number" step="0.0001" value="' + wp.lng.toFixed(5) + '" style="width:50%;" onchange="updateWpField(' + idx + ', \'lng\', parseFloat(this.value))" />' +
+          '<input type="number" step="0.0001" value="' + wp.lat.toFixed(5) + '" style="width:50%;" onchange="updateWpField(' + idx + ', 'lat', parseFloat(this.value))" />' +
+          '<input type="number" step="0.0001" value="' + wp.lng.toFixed(5) + '" style="width:50%;" onchange="updateWpField(' + idx + ', 'lng', parseFloat(this.value))" />' +
         '</div>' + legHtml;
       list.appendChild(card);
     });
@@ -1232,12 +1323,22 @@
     const wpsXml = waypoints.map(function(wp, idx) {
       const geoType = wp.legType === 'GC' ? 'Orthodrome' : 'Loxodrome';
       const legTag = idx > 0
-        ? '\n      <leg portsideXTD="' + (wp.xtePort || 0) + '" starboardXTD="' + (wp.xteStbd || 0) + '" geometryType="' + geoType + '" />'
+        ? '
+      <leg portsideXTD="' + (wp.xtePort || 0) + '" starboardXTD="' + (wp.xteStbd || 0) + '" geometryType="' + geoType + '" />'
         : '';
-      return '    <waypoint id="' + (idx + 1) + '" name="' + escXml(wp.name) + '">\n      <position lat="' + wp.lat.toFixed(6) + '" lon="' + wp.lng.toFixed(6) + '" />' + legTag + '\n    </waypoint>';
-    }).join('\n');
+      return '    <waypoint id="' + (idx + 1) + '" name="' + escXml(wp.name) + '">
+      <position lat="' + wp.lat.toFixed(6) + '" lon="' + wp.lng.toFixed(6) + '" />' + legTag + '
+    </waypoint>';
+    }).join('
+');
 
-    const rtz = '<?xml version="1.0" encoding="UTF-8"?>\n<route xmlns="http://www.cirm.org/RTZ/1/2" version="1.2">\n  <routeInfo routeName="' + escXml(rName) + '" />\n  <waypoints>\n' + wpsXml + '\n  </waypoints>\n</route>';
+    const rtz = '<?xml version="1.0" encoding="UTF-8"?>
+<route xmlns="http://www.cirm.org/RTZ/1/2" version="1.2">
+  <routeInfo routeName="' + escXml(rName) + '" />
+  <waypoints>
+' + wpsXml + '
+  </waypoints>
+</route>';
     downloadFile(rtz, rName + '.rtz', 'application/xml');
   }
 
@@ -1245,8 +1346,14 @@
     const rName = document.getElementById('route-name').value || 'Route';
     const pts = waypoints.map(function(wp) {
       return '    <rtept lat="' + wp.lat.toFixed(6) + '" lon="' + wp.lng.toFixed(6) + '"><name>' + escXml(wp.name) + '</name><desc>' + wp.legType + '</desc></rtept>';
-    }).join('\n');
-    const gpx = '<?xml version="1.0" encoding="UTF-8"?>\n<gpx version="1.1" creator="OpenSeaMap Editor" xmlns="http://www.topografix.com/GPX/1/1">\n  <rte><name>' + escXml(rName) + '</name>\n' + pts + '\n  </rte>\n</gpx>';
+    }).join('
+');
+    const gpx = '<?xml version="1.0" encoding="UTF-8"?>
+<gpx version="1.1" creator="OpenSeaMap Editor" xmlns="http://www.topografix.com/GPX/1/1">
+  <rte><name>' + escXml(rName) + '</name>
+' + pts + '
+  </rte>
+</gpx>';
     downloadFile(gpx, rName + '.gpx', 'application/gpx+xml');
   }
 
@@ -1256,7 +1363,8 @@
     const rows = waypoints.map(function(wp, idx) {
       return (idx + 1) + ',"' + wp.name.replace(/"/g, '""') + '",' + wp.lat.toFixed(6) + ',' + wp.lng.toFixed(6) + ',' + wp.legType + ',' + wp.xtePort + ',' + wp.xteStbd;
     });
-    downloadFile([header].concat(rows).join('\n'), rName + '.csv', 'text/csv');
+    downloadFile([header].concat(rows).join('
+'), rName + '.csv', 'text/csv');
   }
 
   function handleFileImport(event) {
@@ -1273,19 +1381,15 @@
       const defaultXte = parseFloat(document.getElementById('default-xte').value) || 0.5;
 
       if (ext === 'csv') {
-        const rawLines = text.trim().split(/\r?\n/).filter(function(l) { return l.trim().length > 0; });
+        const rawLines = text.trim().split(/?
+/).filter(function(l) { return l.trim().length > 0; });
         if (rawLines.length === 0) return;
 
-        const delim = rawLines[0].indexOf(';') !== -1 ? ';' : (rawLines[0].indexOf('\t') !== -1 ? '\t' : ',');
+        const delim = rawLines[0].indexOf(';') !== -1 ? ';' : (rawLines[0].indexOf('	') !== -1 ? '	' : ',');
         const firstCols = rawLines[0].split(delim).map(function(c) { return c.trim().replace(/^"|"$/g, '').toLowerCase(); });
 
         const hasHeader = isNaN(parseFloat(firstCols[0])) && isNaN(parseFloat(firstCols[1]));
-        let latCol = -1;
-        let lonCol = -1;
-        let nameCol = -1;
-        let typeCol = -1;
-        let portCol = -1;
-        let stbdCol = -1;
+        let latCol = -1, lonCol = -1, nameCol = -1, typeCol = -1, portCol = -1, stbdCol = -1;
 
         if (hasHeader) {
           firstCols.forEach(function(h, idx) {
