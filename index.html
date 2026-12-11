@@ -25,8 +25,6 @@
     button.primary:hover { background: #0369a1; }
     button.accent { background: #059669; border-color: #047857; font-weight: 600; }
     button.accent:hover { background: #047857; }
-    button.warn { background: #b45309; border-color: #92400e; font-weight: 600; }
-    button.warn:hover { background: #92400e; }
     button:disabled { opacity: 0.4; cursor: not-allowed; }
     .controls-grid { padding: 8px 16px; border-bottom: 1px solid #334155; display: grid; grid-template-columns: 1fr 1fr; gap: 6px 8px; font-size: 11px; }
     .controls-grid label { display: flex; flex-direction: column; gap: 2px; color: #cbd5e1; }
@@ -81,6 +79,12 @@
   </div>
 
   <div class="controls-grid">
+    <label>Port A (Origin)
+      <select id="port-a" onchange="applySelectedPorts()"></select>
+    </label>
+    <label>Port B (Destination)
+      <select id="port-b" onchange="applySelectedPorts()"></select>
+    </label>
     <label>Default Leg Mode
       <select id="default-mode">
         <option value="RL">Rhumb Line (RL)</option>
@@ -95,7 +99,6 @@
     </label>
   </div>
 
-  <!-- SMART ROUTING & OPTIMIZATION ENGINE -->
   <div class="opt-panel">
     <div class="opt-title">
       <span>Smart Voyage Optimizer (A &rarr; B)</span>
@@ -132,7 +135,7 @@
         <input type="file" id="hazard-import" accept=".json,.geojson" style="display:none" onchange="handleHazardGeoJson(event)" />
       </label>
     </div>
-    <div id="opt-status">Ready &bull; Add at least 2 ports/waypoints to optimize.</div>
+    <div id="opt-status">Ready &bull; Select Port A &amp; Port B or click map to add waypoints.</div>
   </div>
 
   <div class="stats-bar">
@@ -169,6 +172,39 @@
 </div>
 
 <script>
+  const PORTS = [
+    { name: 'Custom / Map Click', lat: null, lng: null },
+    { name: 'New Mangalore (IN)', lat: 12.9250, lng: 74.8050 },
+    { name: 'Kochi (IN)', lat: 9.9670, lng: 76.2670 },
+    { name: 'Mumbai (IN)', lat: 18.9400, lng: 72.8350 },
+    { name: 'Chennai (IN)', lat: 13.0827, lng: 80.2707 },
+    { name: 'Visakhapatnam (IN)', lat: 17.6868, lng: 83.2185 },
+    { name: 'Colombo (LK)', lat: 6.9497, lng: 79.8428 },
+    { name: 'Singapore', lat: 1.2644, lng: 103.8220 },
+    { name: 'Dubai / Jebel Ali (AE)', lat: 25.0110, lng: 55.0610 }
+  ];
+
+  function populatePortSelects() {
+    const selA = document.getElementById('port-a');
+    const selB = document.getElementById('port-b');
+    selA.innerHTML = '';
+    selB.innerHTML = '';
+    PORTS.forEach(function(p, idx) {
+      const optA = document.createElement('option');
+      optA.value = String(idx);
+      optA.textContent = p.name;
+      selA.appendChild(optA);
+
+      const optB = document.createElement('option');
+      optB.value = String(idx);
+      optB.textContent = p.name;
+      selB.appendChild(optB);
+    });
+    selA.value = '1';
+    selB.value = '2';
+  }
+  populatePortSelects();
+
   const osmBase = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
     attribution: '&copy; OpenStreetMap contributors'
   });
@@ -203,8 +239,8 @@
 
   function resizeCanvas() {
     const rect = document.getElementById('map-container').getBoundingClientRect();
-    canvas.width = rect.width;
-    canvas.height = rect.height;
+    canvas.width = Math.max(1, rect.width);
+    canvas.height = Math.max(1, rect.height);
   }
   window.addEventListener('resize', resizeCanvas);
   resizeCanvas();
@@ -242,7 +278,7 @@
 
     const nr = Math.round(fy);
     const nc = Math.round(fx);
-    if (currentGrid.uGrid[nr][nc] === null) return null;
+    if (!currentGrid.uGrid[nr] || currentGrid.uGrid[nr][nc] === null) return null;
 
     const r0 = Math.floor(fy);
     const c0 = Math.floor(fx);
@@ -453,19 +489,10 @@
   let redoStack = [];
   let activeDragIndex = null;
 
-  // Built-in regional coastal/hazard masks + user-loaded GeoJSON
   let hazardFeatures = [
     {
       type: 'Feature',
-      properties: { kind: 'land', name: 'Indian Peninsula Coast Mask' },
-      geometry: {
-        type: 'Polygon',
-        coordinates: [[[75.1, 13.5], [77.5, 8.1], [80.3, 13.1], [79.0, 15.5], [75.1, 13.5]]]
-      }
-    },
-    {
-      type: 'Feature',
-      properties: { kind: 'traffic', name: 'High-Density Shipping Lane', density: 0.85 },
+      properties: { kind: 'traffic', name: 'Arabian Sea Traffic Lane', density: 0.8 },
       geometry: {
         type: 'Polygon',
         coordinates: [[[72.5, 11.2], [74.2, 11.2], [74.2, 12.6], [72.5, 12.6], [72.5, 11.2]]]
@@ -487,9 +514,28 @@
       'OpenSeaMap Seamarks': openSeaMap,
       'Ocean Currents (Windy Streamlines)': windyToggleLayer,
       'AIS Traffic Density': aisDensityLayer,
-      'Land & Traffic Hazard Polygons': hazardLayer
+      'Traffic & Hazard Polygons': hazardLayer
     }
   ).addTo(map);
+
+  function applySelectedPorts() {
+    const idxA = parseInt(document.getElementById('port-a').value, 10) || 0;
+    const idxB = parseInt(document.getElementById('port-b').value, 10) || 0;
+    const pA = PORTS[idxA];
+    const pB = PORTS[idxB];
+    const defaultMode = document.getElementById('default-mode').value;
+    const defaultXte = parseFloat(document.getElementById('default-xte').value) || 0.5;
+
+    if (!pA || pA.lat === null || !pB || pB.lat === null) return;
+
+    saveSnapshot();
+    waypoints = [
+      { id: String(Date.now()) + '_a', name: pA.name, lat: pA.lat, lng: pA.lng, legType: defaultMode, xtePort: defaultXte, xteStbd: defaultXte },
+      { id: String(Date.now()) + '_b', name: pB.name, lat: pB.lat, lng: pB.lng, legType: defaultMode, xtePort: defaultXte, xteStbd: defaultXte }
+    ];
+    renderAll();
+    map.fitBounds(L.latLngBounds([[pA.lat, pA.lng], [pB.lat, pB.lng]]), { padding: [60, 60] });
+  }
 
   function renderHazards() {
     hazardLayer.clearLayers();
@@ -532,9 +578,6 @@
     reader.readAsText(file);
   }
 
-  // ==========================================
-  // 1. CURRENT-AWARE COST & ISOCHRONE ENGINE
-  // ==========================================
   function computeCurrentLegCost(wpA, wpB, vesselSpeedKnots) {
     const fromPt = turf.point([wpA.lng, wpA.lat]);
     const toPt = turf.point([wpB.lng, wpB.lat]);
@@ -547,7 +590,6 @@
       : (turf.bearing(fromPt, toPt) + 360) % 360;
     const courseRad = (courseDeg * Math.PI) / 180;
 
-    // Sample 3 points along leg for current vector
     const samples = [0.25, 0.5, 0.75];
     let sumU = 0, sumV = 0, valid = 0;
     samples.forEach(function(t) {
@@ -590,9 +632,6 @@
     return ring;
   }
 
-  // ==========================================
-  // 2. LAND & HAZARD AVOIDANCE + XTE CHECK
-  // ==========================================
   function getLandPolygons() {
     return hazardFeatures.filter(function(f) {
       return !f.properties || f.properties.kind !== 'traffic';
@@ -637,9 +676,6 @@
     }
   }
 
-  // ==========================================
-  // 4. TRAFFIC & WEATHER PENALTY COST
-  // ==========================================
   function computePenalizedLegCost(wpA, wpB, objective, vesselSpeedKnots, trafficWeight, weatherWeight) {
     const base = computeCurrentLegCost(wpA, wpB, vesselSpeedKnots);
     if (segmentCrossesLand(wpA, wpB)) return Infinity;
@@ -664,15 +700,11 @@
     if (objective === 'fuel') return base.fuelIndex + trafficWeight * base.distNM * 50 * trafficFactor;
     if (objective === 'time') return base.timeHours;
 
-    // 'balanced': combines transit time, traffic lane avoidance, and adverse current/weather penalty
     return base.timeHours +
       trafficWeight * (base.distNM * 0.12 * trafficFactor) +
       weatherWeight * (base.timeHours * currentStress * 1.5);
   }
 
-  // ==========================================
-  // COMBINED A* GRID PATHFINDER + LINE-OF-SIGHT SMOOTHING
-  // ==========================================
   function computeOptimalLegPath(startWp, endWp, options) {
     const gridSize = 24;
     const directDist = turf.distance(turf.point([startWp.lng, startWp.lat]), turf.point([endWp.lng, endWp.lat]), { units: 'nauticalmiles' });
@@ -738,7 +770,6 @@
         chain.reverse().forEach(function(p) { raw.push(p); });
         raw.push(endWp);
 
-        // String-pulling / line-of-sight smoothing when cost does not worsen
         const smoothed = [raw[0]];
         let i = 0;
         while (i < raw.length - 1) {
@@ -788,9 +819,6 @@
     return [startWp, endWp];
   }
 
-  // ==========================================
-  // 3. MULTI-WAYPOINT 2-OPT & AUTO RL/GC SELECTION
-  // ==========================================
   function autoSelectLegModes(wps) {
     return wps.map(function(wp, idx) {
       if (idx === 0) return wp;
@@ -853,7 +881,10 @@
 
   async function runOptimalRouting() {
     if (waypoints.length < 2) {
-      document.getElementById('opt-status').textContent = 'Place at least Port A (start) and Port B (end) first.';
+      applySelectedPorts();
+    }
+    if (waypoints.length < 2) {
+      document.getElementById('opt-status').textContent = 'Select Port A & Port B or place 2 waypoints first.';
       return;
     }
     const statusEl = document.getElementById('opt-status');
@@ -900,9 +931,6 @@
     document.getElementById('opt-status').textContent = 'Applied 2-opt stop ordering & automatic RL/GC leg selection.';
   }
 
-  // ==========================================
-  // UNDO / REDO & PROXIMITY EDITING
-  // ==========================================
   function saveSnapshot() {
     historyStack.push(JSON.stringify(waypoints));
     if (historyStack.length > 50) historyStack.shift();
@@ -1276,20 +1304,20 @@
             '<span class="leg-badge ' + wp.legType + '" onclick="toggleLegMode(' + idx + ')">' + (wp.legType === 'RL' ? 'Rhumb' : 'GC') + '</span>' +
           '</div>' +
           '<div style="display:flex; justify-content:space-between; align-items:center; gap:6px; margin-top:5px; font-size:11px; color:#94a3b8;">' +
-            '<label>XTE Port: <input type="number" step="0.1" min="0" value="' + wp.xtePort + '" style="width:52px;" onchange="updateWpField(' + idx + ', 'xtePort', parseFloat(this.value)||0)"></label>' +
-            '<label>XTE Stbd: <input type="number" step="0.1" min="0" value="' + wp.xteStbd + '" style="width:52px;" onchange="updateWpField(' + idx + ', 'xteStbd', parseFloat(this.value)||0)"></label>' +
+            '<label>XTE Port: <input type="number" step="0.1" min="0" value="' + wp.xtePort + '" style="width:52px;" onchange="updateWpField(' + idx + ', \'xtePort\', parseFloat(this.value)||0)"></label>' +
+            '<label>XTE Stbd: <input type="number" step="0.1" min="0" value="' + wp.xteStbd + '" style="width:52px;" onchange="updateWpField(' + idx + ', \'xteStbd\', parseFloat(this.value)||0)"></label>' +
             warnTag +
           '</div>';
       }
 
       card.innerHTML =
         '<div class="wp-card-top">' +
-          '<input type="text" value="' + wp.name + '" onchange="updateWpField(' + idx + ', 'name', this.value)" />' +
+          '<input type="text" value="' + wp.name + '" onchange="updateWpField(' + idx + ', \'name\', this.value)" />' +
           '<button onclick="deleteWaypoint(' + idx + ')" style="color:#fca5a5; padding:2px 6px;">&#10005;</button>' +
         '</div>' +
         '<div style="display:flex; gap:6px;">' +
-          '<input type="number" step="0.0001" value="' + wp.lat.toFixed(5) + '" style="width:50%;" onchange="updateWpField(' + idx + ', 'lat', parseFloat(this.value))" />' +
-          '<input type="number" step="0.0001" value="' + wp.lng.toFixed(5) + '" style="width:50%;" onchange="updateWpField(' + idx + ', 'lng', parseFloat(this.value))" />' +
+          '<input type="number" step="0.0001" value="' + wp.lat.toFixed(5) + '" style="width:50%;" onchange="updateWpField(' + idx + ', \'lat\', parseFloat(this.value))" />' +
+          '<input type="number" step="0.0001" value="' + wp.lng.toFixed(5) + '" style="width:50%;" onchange="updateWpField(' + idx + ', \'lng\', parseFloat(this.value))" />' +
         '</div>' + legHtml;
       list.appendChild(card);
     });
@@ -1323,22 +1351,12 @@
     const wpsXml = waypoints.map(function(wp, idx) {
       const geoType = wp.legType === 'GC' ? 'Orthodrome' : 'Loxodrome';
       const legTag = idx > 0
-        ? '
-      <leg portsideXTD="' + (wp.xtePort || 0) + '" starboardXTD="' + (wp.xteStbd || 0) + '" geometryType="' + geoType + '" />'
+        ? '\n      <leg portsideXTD="' + (wp.xtePort || 0) + '" starboardXTD="' + (wp.xteStbd || 0) + '" geometryType="' + geoType + '" />'
         : '';
-      return '    <waypoint id="' + (idx + 1) + '" name="' + escXml(wp.name) + '">
-      <position lat="' + wp.lat.toFixed(6) + '" lon="' + wp.lng.toFixed(6) + '" />' + legTag + '
-    </waypoint>';
-    }).join('
-');
+      return '    <waypoint id="' + (idx + 1) + '" name="' + escXml(wp.name) + '">\n      <position lat="' + wp.lat.toFixed(6) + '" lon="' + wp.lng.toFixed(6) + '" />' + legTag + '\n    </waypoint>';
+    }).join('\n');
 
-    const rtz = '<?xml version="1.0" encoding="UTF-8"?>
-<route xmlns="http://www.cirm.org/RTZ/1/2" version="1.2">
-  <routeInfo routeName="' + escXml(rName) + '" />
-  <waypoints>
-' + wpsXml + '
-  </waypoints>
-</route>';
+    const rtz = '<?xml version="1.0" encoding="UTF-8"?>\n<route xmlns="http://www.cirm.org/RTZ/1/2" version="1.2">\n  <routeInfo routeName="' + escXml(rName) + '" />\n  <waypoints>\n' + wpsXml + '\n  </waypoints>\n</route>';
     downloadFile(rtz, rName + '.rtz', 'application/xml');
   }
 
@@ -1346,14 +1364,8 @@
     const rName = document.getElementById('route-name').value || 'Route';
     const pts = waypoints.map(function(wp) {
       return '    <rtept lat="' + wp.lat.toFixed(6) + '" lon="' + wp.lng.toFixed(6) + '"><name>' + escXml(wp.name) + '</name><desc>' + wp.legType + '</desc></rtept>';
-    }).join('
-');
-    const gpx = '<?xml version="1.0" encoding="UTF-8"?>
-<gpx version="1.1" creator="OpenSeaMap Editor" xmlns="http://www.topografix.com/GPX/1/1">
-  <rte><name>' + escXml(rName) + '</name>
-' + pts + '
-  </rte>
-</gpx>';
+    }).join('\n');
+    const gpx = '<?xml version="1.0" encoding="UTF-8"?>\n<gpx version="1.1" creator="OpenSeaMap Editor" xmlns="http://www.topografix.com/GPX/1/1">\n  <rte><name>' + escXml(rName) + '</name>\n' + pts + '\n  </rte>\n</gpx>';
     downloadFile(gpx, rName + '.gpx', 'application/gpx+xml');
   }
 
@@ -1363,8 +1375,7 @@
     const rows = waypoints.map(function(wp, idx) {
       return (idx + 1) + ',"' + wp.name.replace(/"/g, '""') + '",' + wp.lat.toFixed(6) + ',' + wp.lng.toFixed(6) + ',' + wp.legType + ',' + wp.xtePort + ',' + wp.xteStbd;
     });
-    downloadFile([header].concat(rows).join('
-'), rName + '.csv', 'text/csv');
+    downloadFile([header].concat(rows).join('\n'), rName + '.csv', 'text/csv');
   }
 
   function handleFileImport(event) {
@@ -1381,11 +1392,10 @@
       const defaultXte = parseFloat(document.getElementById('default-xte').value) || 0.5;
 
       if (ext === 'csv') {
-        const rawLines = text.trim().split(/?
-/).filter(function(l) { return l.trim().length > 0; });
+        const rawLines = text.trim().split(/\r?\n/).filter(function(l) { return l.trim().length > 0; });
         if (rawLines.length === 0) return;
 
-        const delim = rawLines[0].indexOf(';') !== -1 ? ';' : (rawLines[0].indexOf('	') !== -1 ? '	' : ',');
+        const delim = rawLines[0].indexOf(';') !== -1 ? ';' : (rawLines[0].indexOf('\t') !== -1 ? '\t' : ',');
         const firstCols = rawLines[0].split(delim).map(function(c) { return c.trim().replace(/^"|"$/g, '').toLowerCase(); });
 
         const hasHeader = isNaN(parseFloat(firstCols[0])) && isNaN(parseFloat(firstCols[1]));
