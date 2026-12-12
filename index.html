@@ -1122,14 +1122,50 @@
    * - Evaluates two-stage fuel objective (simpleFuel outside ETA window, complexFuel
    *   with currents/weather inside ETA window) + exterior penalty g(x) <= 0 for land & ETA.
    */
+  function computeSeaBaselinePath(portA, portB, opts) {
+    const distOpts = Object.assign({}, opts, { objective: 'distance' });
+    let path = computeOptimalLegPath(portA, portB, distOpts);
+    let hasLand = false;
+    for (let i = 0; i < path.length - 1; i++) {
+      if (segmentCrossesLand(path[i], path[i + 1])) {
+        hasLand = true;
+        break;
+      }
+    }
+    // If direct bounding box cut across a peninsula/island, expand search box southward/outward to find a sea passage
+    if (hasLand) {
+      const widePad = 14.0;
+      const seaPath = solveAStarOnBox(
+        portA, portB,
+        Math.max(-70, Math.min(portA.lat, portB.lat) - widePad),
+        Math.min(70, Math.max(portA.lat, portB.lat) + widePad * 0.5),
+        Math.max(-180, Math.min(portA.lng, portB.lng) - widePad * 0.6),
+        Math.min(180, Math.max(portA.lng, portB.lng) + widePad * 0.6),
+        42,
+        distOpts
+      );
+      if (seaPath && seaPath.length >= 2) {
+        let seaHasLand = false;
+        for (let j = 0; j < seaPath.length - 1; j++) {
+          if (segmentCrossesLand(seaPath[j], seaPath[j + 1])) {
+            seaHasLand = true;
+            break;
+          }
+        }
+        if (!seaHasLand) path = seaPath;
+      }
+    }
+    return path;
+  }
+
   function runDirectWeatherRouting(portA, portB, opts) {
     const n = Math.max(1, Math.min(8, parseInt(document.getElementById('direct-n').value, 10) || 4));
     const maxEvals = Math.max(200, Math.min(25000, parseInt(document.getElementById('direct-evals').value, 10) || 2500));
     const speedDelta = Math.max(0, parseFloat(document.getElementById('direct-srange').value) || 4);
     const userTargetEta = parseFloat(document.getElementById('direct-eta').value) || 0;
 
-    // Pre-processing (Section 5.5): compute baseline distance via fast A* / GC to center search corridor & speed bounds
-    const baselinePath = computeOptimalLegPath(portA, portB, Object.assign({}, opts, { objective: 'distance' }));
+    // Pre-processing: compute sea-aware baseline path so search corridor stays over navigable water
+    const baselinePath = computeSeaBaselinePath(portA, portB, opts);
     let baseDist = 0;
     for (let i = 0; i < baselinePath.length - 1; i++) {
       baseDist += turf.distance(
@@ -1143,10 +1179,10 @@
     const vMin = Math.max(4.0, vAvg - speedDelta);
     const vMax = Math.min(40.0, vAvg + speedDelta);
     const targetEta = userTargetEta > 0 ? userTargetEta : (baseDist / Math.max(1, vAvg));
-    const offTime = Math.max(1.5, targetEta * 0.03);
+    const offTime = Math.max(2.0, targetEta * 0.05);
 
     const baseLine = turf.lineString(baselinePath.map(function(p) { return [p.lng, p.lat]; }));
-    const corridorHalfDeg = Math.max(2.5, Math.min(18.0, (baseDist / 100) * 0.42));
+    const corridorHalfDeg = Math.max(1.8, Math.min(8.0, (baseDist / 100) * 0.16));
 
     const bounds = [];
     const anchorPts = [];
@@ -1164,20 +1200,18 @@
       anchorPts.push({ lng: pt[0], lat: pt[1] });
     }
 
-    // Dimensions 0 .. n-1: intermediate waypoint latitudes
+    // Dimensions 0 .. n-1: intermediate waypoint latitudes centered on sea baseline
     for (let k = 0; k < n; k++) {
       bounds.push([
         Math.max(-72, anchorPts[k].lat - corridorHalfDeg),
         Math.min(72, anchorPts[k].lat + corridorHalfDeg)
       ]);
     }
-    // Dimensions n .. 2n-1: intermediate waypoint longitudes (chronological partition, Section 5.2)
-    const stepSpan = Math.max(1.5, Math.abs(portB.lng - portA.lng) / (n + 1));
+    // Dimensions n .. 2n-1: intermediate waypoint longitudes
     for (let k = 0; k < n; k++) {
-      const lngHalf = Math.max(corridorHalfDeg * 0.65, stepSpan * 0.65);
       bounds.push([
-        Math.max(-180, anchorPts[k].lng - lngHalf),
-        Math.min(180, anchorPts[k].lng + lngHalf)
+        Math.max(-180, anchorPts[k].lng - corridorHalfDeg),
+        Math.min(180, anchorPts[k].lng + corridorHalfDeg)
       ]);
     }
     // Dimensions 2n .. 3n: entrance speeds for the n + 1 legs
@@ -1245,14 +1279,18 @@
         totalTime += dist / Math.max(1.0, legSpeed);
         simpleFuel += Math.pow(legSpeed, 3) * (dist / Math.max(1.0, legSpeed));
 
-        const samples = 10;
-        for (let s = 1; s <= samples; s++) {
+        // Strict land check along leg segment
+        const samples = 16;
+        for (let s = 0; s <= samples; s++) {
           const t = s / samples;
           const sLat = a.lat + (b.lat - a.lat) * t;
           const sLng = a.lng + (b.lng - a.lng) * t;
           if (isPointInLand(sLat, sLng)) {
-            landViolations += (dist / samples);
+            landViolations += Math.max(5, dist / samples);
           }
+        }
+        if (segmentCrossesLand(a, b)) {
+          landViolations += Math.max(10, dist * 0.25);
         }
 
         if (trafficZones.length > 0 && opts.trafficWeight > 0) {
@@ -1301,7 +1339,7 @@
       const etaViolation = Math.max(0, finalEtaDiff - (offTime * 0.5));
 
       const scaleRef = Math.max(1000, Math.pow(vAvg, 3) * targetEta);
-      const muLand = scaleRef * 50.0;
+      const muLand = scaleRef * 500.0;
       const muEta = scaleRef * 2.5;
       const muTraffic = scaleRef * 0.08 * opts.trafficWeight;
 
