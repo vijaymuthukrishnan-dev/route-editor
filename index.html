@@ -3,906 +3,1379 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>OpenSeaMap Route & Waypoint Editor</title>
-
-  <!-- Leaflet 1.9.4 CSS -->
-  <link
-    rel="stylesheet"
-    href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
-    integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY="
-    crossorigin=""
-  />
-
+  <title>OpenSeaMap ECDIS Route & Waypoint Editor</title>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css" />
+  <script src="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@turf/turf@6/turf.min.js"></script>
   <style>
-    :root {
-      --bg-sidebar: #182232;
-      --bg-panel: #1f2d42;
-      --bg-input: #27364f;
-      --border-color: #364966;
-      --text-primary: #f1f5f9;
-      --text-secondary: #94a3b8;
-      --accent-green: #10b981;
-      --accent-blue: #0ea5e9;
-      --accent-cyan: #38bdf8;
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: system-ui, -apple-system, sans-serif; }
+    html, body { width: 100%; height: 100%; overflow: hidden; background: #0f172a; color: #f8fafc; }
+    body { display: flex; }
+    #sidebar { width: 390px; height: 100vh; background: #1e293b; border-right: 1px solid #334155; display: flex; flex-direction: column; z-index: 1000; flex-shrink: 0; }
+    .header { padding: 14px 16px; background: #0f172a; border-bottom: 1px solid #334155; }
+    .header h1 { font-size: 16px; font-weight: 700; color: #38bdf8; }
+    .header p { font-size: 12px; color: #94a3b8; margin-top: 2px; line-height: 1.4; }
+    .toolbar { display: flex; flex-wrap: wrap; gap: 6px; padding: 10px 16px; background: #1e293b; border-bottom: 1px solid #334155; }
+    button, select, input[type="number"], input[type="text"] {
+      background: #334155; color: #f8fafc; border: 1px solid #475569; border-radius: 4px; padding: 5px 8px; font-size: 12px; cursor: pointer;
     }
-
-    * {
-      box-sizing: border-box;
-      margin: 0;
-      padding: 0;
-      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+    button:hover { background: #475569; }
+    button.primary { background: #0284c7; border-color: #0369a1; font-weight: 600; }
+    button.primary:hover { background: #0369a1; }
+    button:disabled { opacity: 0.4; cursor: not-allowed; }
+    .controls-grid { padding: 10px 16px; border-bottom: 1px solid #334155; display: grid; grid-template-columns: 1fr 1fr; gap: 8px; font-size: 12px; }
+    .controls-grid label { display: flex; flex-direction: column; gap: 3px; color: #cbd5e1; }
+    .autoroute-panel { padding: 10px 16px; border-bottom: 1px solid #334155; background: #0f172a; }
+    .autoroute-panel h3 { font-size: 12px; color: #38bdf8; margin-bottom: 8px; font-weight: 600; }
+    .autoroute-row { display: flex; gap: 6px; margin-bottom: 6px; align-items: center; }
+    .autoroute-row select, .autoroute-row input { flex: 1; min-width: 0; }
+    .autoroute-row label { font-size: 11px; color: #94a3b8; white-space: nowrap; min-width: 36px; }
+    .stats-bar { padding: 8px 16px; background: #0f172a; font-size: 12px; display: flex; justify-content: space-between; border-bottom: 1px solid #334155; color: #38bdf8; font-weight: 600; }
+    #wp-list { flex: 1; overflow-y: auto; padding: 10px 16px; display: flex; flex-direction: column; gap: 8px; }
+    .wp-card { background: #0f172a; border: 1px solid #334155; border-radius: 6px; padding: 8px 10px; font-size: 12px; }
+    .wp-card-top { display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; }
+    .wp-card-top input { width: 130px; font-weight: 600; background: #1e293b; }
+    .leg-info { margin-top: 6px; padding-top: 6px; border-top: 1px dashed #334155; display: flex; justify-content: space-between; align-items: center; color: #94a3b8; font-size: 11px; }
+    .leg-badge { padding: 2px 6px; border-radius: 3px; font-weight: 700; cursor: pointer; }
+    .leg-badge.RL { background: #065f46; color: #6ee7b7; }
+    .leg-badge.GC { background: #7c2d12; color: #fdba74; }
+    .io-bar { padding: 10px 16px; background: #0f172a; border-top: 1px solid #334155; display: flex; flex-direction: column; gap: 6px; }
+    .io-row { display: flex; gap: 6px; }
+    .io-row button, .io-row label.file-btn { flex: 1; text-align: center; background: #334155; border: 1px solid #475569; border-radius: 4px; padding: 6px; font-size: 12px; cursor: pointer; }
+    .io-row label.file-btn:hover { background: #475569; }
+    #map-container { position: relative; flex: 1; height: 100vh; width: calc(100vw - 390px); }
+    #map { width: 100%; height: 100%; background: #0b132b; }
+    #windy-canvas { position: absolute; top: 0; left: 0; width: 100%; height: 100%; pointer-events: none; z-index: 450; }
+    .leg-label-icon { background: rgba(15, 23, 42, 0.88); border: 1px solid #475569; color: #f8fafc; padding: 2px 5px; border-radius: 4px; font-size: 11px; white-space: nowrap; text-align: center; }
+    #current-legend {
+      position: absolute; bottom: 26px; right: 12px; z-index: 1000;
+      background: rgba(15, 23, 42, 0.92); border: 1px solid #334155; border-radius: 6px;
+      padding: 6px 10px; font-size: 11px; color: #e2e8f0; display: none;
     }
-
-    html, body {
-      width: 100%;
-      height: 100%;
-      overflow: hidden;
-      background-color: #0b1320;
-      color: var(--text-primary);
+    .legend-bar {
+      width: 150px; height: 8px; border-radius: 4px; margin-top: 4px;
+      background: linear-gradient(90deg, #0284c7, #10b981, #facc15, #f97316, #ef4444);
     }
-
-    .app-container {
-      display: flex;
-      width: 100vw;
-      height: 100vh;
-    }
-
-    /* Left Sidebar */
-    .sidebar {
-      width: 340px;
-      min-width: 340px;
-      height: 100vh;
-      background-color: var(--bg-sidebar);
-      border-right: 1px solid var(--border-color);
-      display: flex;
-      flex-direction: column;
-      justify-content: space-between;
-      padding: 16px;
-      overflow-y: auto;
-      z-index: 1000;
-    }
-
-    .sidebar-top {
-      display: flex;
-      flex-direction: column;
-      gap: 14px;
-    }
-
-    .header h1 {
-      font-size: 16px;
-      font-weight: 700;
-      color: var(--accent-cyan);
-      margin-bottom: 4px;
-    }
-
-    .header p {
-      font-size: 11px;
-      color: var(--text-secondary);
-      line-height: 1.4;
-    }
-
-    .toolbar-row {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      gap: 6px;
-    }
-
-    .btn-group {
-      display: flex;
-      gap: 6px;
-    }
-
-    button {
-      background-color: var(--bg-input);
-      color: var(--text-primary);
-      border: 1px solid var(--border-color);
-      border-radius: 5px;
-      padding: 6px 10px;
-      font-size: 12px;
-      font-weight: 500;
-      cursor: pointer;
-      transition: background 0.15s ease, border-color 0.15s ease;
-    }
-
-    button:hover:not(:disabled) {
-      background-color: #324563;
-      border-color: #4b658a;
-    }
-
-    button:disabled {
-      opacity: 0.45;
-      cursor: not-allowed;
-    }
-
-    .btn-green {
-      background-color: #059669;
-      border-color: #10b981;
-      font-weight: 600;
-      flex: 1;
-      padding: 8px 10px;
-    }
-
-    .btn-green:hover:not(:disabled) {
-      background-color: #047857;
-    }
-
-    .btn-blue {
-      background-color: #0284c7;
-      border-color: #38bdf8;
-      font-weight: 600;
-      flex: 1;
-      padding: 8px 10px;
-    }
-
-    .btn-blue:hover:not(:disabled) {
-      background-color: #0369a1;
-    }
-
-    .grid-2 {
-      display: grid;
-      grid-template-columns: 1fr 1fr;
-      gap: 10px;
-    }
-
-    .field {
-      display: flex;
-      flex-direction: column;
-      gap: 4px;
-    }
-
-    label {
-      font-size: 11px;
-      color: var(--text-secondary);
-      font-weight: 500;
-    }
-
-    select, input[type="text"], input[type="number"] {
-      background-color: var(--bg-input);
-      color: var(--text-primary);
-      border: 1px solid var(--border-color);
-      border-radius: 5px;
-      padding: 6px 8px;
-      font-size: 12px;
-      width: 100%;
-      outline: none;
-    }
-
-    select:focus, input:focus {
-      border-color: var(--accent-cyan);
-    }
-
-    .section-divider {
-      border-top: 1px solid var(--border-color);
-      padding-top: 12px;
-      display: flex;
-      flex-direction: column;
-      gap: 10px;
-    }
-
-    .section-header {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-    }
-
-    .section-header span {
-      font-size: 13px;
-      font-weight: 700;
-      color: var(--accent-cyan);
-    }
-
-    .checkbox-label {
-      display: flex;
-      align-items: center;
-      gap: 6px;
-      font-size: 12px;
-      color: var(--text-primary);
-      cursor: pointer;
-    }
-
-    input[type="range"] {
-      width: 100%;
-      accent-color: var(--accent-cyan);
-    }
-
-    .file-drop {
-      border: 1.5px dashed var(--border-color);
-      border-radius: 6px;
-      padding: 8px;
-      text-align: center;
-      font-size: 11px;
-      color: var(--text-secondary);
-      cursor: pointer;
-      background-color: rgba(39, 54, 79, 0.4);
-    }
-
-    .file-drop:hover {
-      border-color: var(--accent-cyan);
-      color: var(--text-primary);
-    }
-
-    .status-line {
-      font-size: 11px;
-      color: #cbd5e1;
-      min-height: 16px;
-    }
-
-    .metrics-bar {
-      display: flex;
-      justify-content: space-between;
-      background-color: var(--bg-panel);
-      border: 1px solid var(--border-color);
-      border-radius: 6px;
-      padding: 8px 10px;
-      font-size: 12px;
-      font-weight: 600;
-      color: var(--accent-cyan);
-    }
-
-    .sidebar-bottom {
-      border-top: 1px solid var(--border-color);
-      padding-top: 12px;
-      display: flex;
-      flex-direction: column;
-      gap: 8px;
-    }
-
-    .export-row {
-      display: grid;
-      grid-template-columns: repeat(3, 1fr);
-      gap: 6px;
-    }
-
-    /* Right Map Container */
-    #map {
-      flex: 1;
-      width: 100%;
-      height: 100vh;
-      background-color: #0b1320;
-      z-index: 1;
-    }
-
-    /* Custom Waypoint Marker Styling */
-    .wp-badge {
-      background: #0ea5e9;
-      color: #ffffff;
-      border: 2px solid #ffffff;
-      border-radius: 50%;
-      width: 22px;
-      height: 22px;
-      font-size: 11px;
-      font-weight: 700;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      box-shadow: 0 2px 6px rgba(0,0,0,0.5);
-    }
-
-    .wp-badge.start { background: #10b981; }
-    .wp-badge.end { background: #ef4444; }
+    .legend-labels { display: flex; justify-content: space-between; font-size: 10px; color: #94a3b8; margin-top: 2px; }
   </style>
 </head>
 <body>
-  <div class="app-container">
-    <!-- Left Control Sidebar -->
-    <aside class="sidebar">
-      <div class="sidebar-top">
-        <div class="header">
-          <h1>OpenSeaMap Route &amp; Waypoint Editor</h1>
-          <p>Click near leg to insert • Click sea to append • Drag node • Right-click to delete</p>
-        </div>
 
-        <div class="toolbar-row">
-          <div class="btn-group">
-            <button id="btnUndo" disabled>↩ Undo</button>
-            <button id="btnRedo" disabled>↪ Redo</button>
-          </div>
-          <button id="btnClear">Clear All</button>
-        </div>
-
-        <div class="grid-2">
-          <div class="field">
-            <label for="portA">Port A (Origin)</label>
-            <select id="portA">
-              <option value="">-- Select Origin --</option>
-              <option value="51.955,4.135">Rotterdam (NLRTM)</option>
-              <option value="1.264,103.822">Singapore (SGSIN)</option>
-              <option value="40.668,-74.045">New York / NJ (USNYC)</option>
-              <option value="35.443,139.638">Yokohama (JPYOK)</option>
-              <option value="25.011,55.061">Jebel Ali (AEJEA)</option>
-              <option value="53.541,9.984">Hamburg (DEHAM)</option>
-              <option value="31.230,121.473">Shanghai (CNSHA)</option>
-            </select>
-          </div>
-          <div class="field">
-            <label for="portB">Port B (Destination)</label>
-            <select id="portB">
-              <option value="">-- Select Destination --</option>
-              <option value="40.668,-74.045">New York / NJ (USNYC)</option>
-              <option value="51.955,4.135">Rotterdam (NLRTM)</option>
-              <option value="1.264,103.822">Singapore (SGSIN)</option>
-              <option value="35.443,139.638">Yokohama (JPYOK)</option>
-              <option value="25.011,55.061">Jebel Ali (AEJEA)</option>
-              <option value="53.541,9.984">Hamburg (DEHAM)</option>
-              <option value="31.230,121.473">Shanghai (CNSHA)</option>
-            </select>
-          </div>
-        </div>
-
-        <div class="grid-2">
-          <div class="field">
-            <label for="legMode">Default Leg Mode</label>
-            <select id="legMode">
-              <option value="RL">Rhumb Line (RL)</option>
-              <option value="GC">Great Circle (GC)</option>
-            </select>
-          </div>
-          <div class="field">
-            <label for="xteCorridor">Default XTE Corridor (NM)</label>
-            <input type="number" id="xteCorridor" value="0.5" step="0.1" min="0.1" />
-          </div>
-        </div>
-
-        <div class="field">
-          <label for="routeName">Route Name</label>
-          <input type="text" id="routeName" value="Voyage_Plan_01" />
-        </div>
-
-        <div class="section-divider">
-          <div class="section-header">
-            <span>Smart Voyage Optimizer (A → B)</span>
-            <label class="checkbox-label">
-              <input type="checkbox" id="chkIsochrones" /> Isochrones
-            </label>
-          </div>
-
-          <div class="grid-2">
-            <div class="field">
-              <label for="objective">Objective</label>
-              <select id="objective">
-                <option value="fastest">Fastest Time (Current-Aware)</option>
-                <option value="min_fuel">Minimum Fuel / Eco</option>
-                <option value="balanced">Balanced Cost &amp; ETA</option>
-              </select>
-            </div>
-            <div class="field">
-              <label for="serviceSpeed">Service Speed (kn)</label>
-              <input type="number" id="serviceSpeed" value="14" step="0.5" min="1" max="35" />
-            </div>
-          </div>
-
-          <div class="grid-2">
-            <div class="field">
-              <label>Traffic Penalty: <span id="valTraffic">0.5</span></label>
-              <input type="range" id="trafficPenalty" min="0" max="1" step="0.1" value="0.5" />
-            </div>
-            <div class="field">
-              <label>Weather / Current Penalty: <span id="valWeather">0.5</span></label>
-              <input type="range" id="weatherPenalty" min="0" max="1" step="0.1" value="0.5" />
-            </div>
-          </div>
-
-          <div class="btn-group">
-            <button id="btnOptimize" class="btn-green">Optimize A → B Route</button>
-            <button id="btnTwoOpt" class="btn-blue">2-Opt Stops &amp; Auto RL/GC</button>
-          </div>
-
-          <div class="file-drop" id="geojsonDrop">
-            Load Hazard / Land / Traffic GeoJSON (.json/.geojson)
-            <input type="file" id="geojsonInput" accept=".json,.geojson" hidden />
-          </div>
-
-          <div class="status-line" id="statusText">
-            Ready • Select Port A &amp; Port B or click map to add waypoints.
-          </div>
-
-          <div class="metrics-bar">
-            <span id="metricWps">WPs: 0</span>
-            <span id="metricDist">Dist: 0.00 NM</span>
-            <span id="metricEta">ETA: 0.0 h</span>
-          </div>
-        </div>
-      </div>
-
-      <div class="sidebar-bottom">
-        <div class="export-row">
-          <button id="btnExportRtz">Export .RTZ</button>
-          <button id="btnExportGpx">Export .GPX</button>
-          <button id="btnExportCsv">Export .CSV</button>
-        </div>
-        <button id="btnImportRoute">Import .RTZ / .GPX / .CSV</button>
-        <input type="file" id="routeImportInput" accept=".rtz,.gpx,.csv,.xml" hidden />
-      </div>
-    </aside>
-
-    <!-- Map Canvas -->
-    <main id="map"></main>
+<div id="sidebar">
+  <div class="header">
+    <h1>OpenSeaMap Route &amp; Waypoint Editor</h1>
+    <p>Click near a leg to insert &bull; Click empty sea to append &bull; Drag node to move &bull; Right-click node to delete &bull; Use Easy Routing for port-to-port</p>
   </div>
 
-  <!-- Leaflet 1.9.4 JS -->
-  <script
-    src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
-    integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo="
-    crossorigin=""
-  ></script>
+  <div class="toolbar">
+    <button id="btn-undo" onclick="undo()" disabled>&#8617; Undo</button>
+    <button id="btn-redo" onclick="redo()" disabled>&#8618; Redo</button>
+    <button onclick="clearRoute()" style="margin-left:auto; color:#fca5a5;">Clear All</button>
+  </div>
 
-  <script>
-    // 1. Initialize Base Layers + OpenSeaMap Seamark Overlay
-    const cartoDark = L.tileLayer(
-      "https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png",
-      {
-        attribution: '&copy; OpenStreetMap contributors &copy; CARTO',
-        subdomains: "abcd",
-        maxZoom: 19
+  <div class="controls-grid">
+    <label>Default Leg Mode
+      <select id="default-mode">
+        <option value="RL">Rhumb Line (RL)</option>
+        <option value="GC">Great Circle (GC)</option>
+      </select>
+    </label>
+    <label>Default XTE Corridor (NM)
+      <input type="number" id="default-xte" value="0.5" min="0" max="50" step="0.1" onchange="applyGlobalXTE(this.value)" />
+    </label>
+    <label style="grid-column: span 2;">Route Name
+      <input type="text" id="route-name" value="Voyage_Plan_01" />
+    </label>
+  </div>
+
+  <div class="autoroute-panel">
+    <h3>Maritime Autorouting (Multi-Res)</h3>
+    <div class="autoroute-row">
+      <label>From</label>
+      <select id="auto-from">
+        <option value="NLRTM" selected>Rotterdam (NLRTM)</option>
+        <option value="SGSIN">Singapore (SGSIN)</option>
+        <option value="CNSHA">Shanghai (CNSHA)</option>
+        <option value="JPYOK">Yokohama (JPYOK)</option>
+        <option value="AEFUJ">Fujairah (AEFUJ)</option>
+        <option value="INCOK">Cochin (INCOK)</option>
+        <option value="EGPSD">Port Said (EGPSD)</option>
+        <option value="EGSUZ">Suez (EGSUZ)</option>
+        <option value="GIB">Gibraltar (GIB)</option>
+        <option value="ZADUR">Durban (ZADUR)</option>
+        <option value="GBFXT">Felixstowe (GBFXT)</option>
+        <option value="USNYC">New York (USNYC)</option>
+        <option value="AUMEL">Melbourne (AUMEL)</option>
+        <option value="BRSSZ">Santos (BRSSZ)</option>
+      </select>
+    </div>
+    <div class="autoroute-row">
+      <label>To</label>
+      <select id="auto-to">
+        <option value="SGSIN" selected>Singapore (SGSIN)</option>
+        <option value="NLRTM">Rotterdam (NLRTM)</option>
+        <option value="CNSHA">Shanghai (CNSHA)</option>
+        <option value="JPYOK">Yokohama (JPYOK)</option>
+        <option value="AEFUJ">Fujairah (AEFUJ)</option>
+        <option value="INCOK">Cochin (INCOK)</option>
+        <option value="EGPSD">Port Said (EGPSD)</option>
+        <option value="EGSUZ">Suez (EGSUZ)</option>
+        <option value="GIB">Gibraltar (GIB)</option>
+        <option value="ZADUR">Durban (ZADUR)</option>
+        <option value="GBFXT">Felixstowe (GBFXT)</option>
+        <option value="USNYC">New York (USNYC)</option>
+        <option value="AUMEL">Melbourne (AUMEL)</option>
+        <option value="BRSSZ">Santos (BRSSZ)</option>
+      </select>
+    </div>
+    <div class="autoroute-row">
+      <label>Via</label>
+      <select id="auto-via">
+        <option value="suez" selected>Suez Canal</option>
+        <option value="cape">Cape of Good Hope</option>
+        <option value="auto">Auto (network shortest)</option>
+      </select>
+    </div>
+    <div class="autoroute-row">
+      <label>Res</label>
+      <select id="auto-res">
+        <option value="coarse">Coarse (chokepoints only)</option>
+        <option value="medium" selected>Medium (~55 NM)</option>
+        <option value="fine">Fine (~28 NM)</option>
+      </select>
+    </div>
+    <div class="autoroute-row" style="margin-top:8px;">
+      <button class="primary" style="flex:1;" onclick="runAutoRoute()">Generate Auto Route → Editable WPs</button>
+    </div>
+    <p style="font-size:10px; color:#64748b; margin-top:6px; line-height:1.35;">
+      Built-in Rotterdam↔Singapore (Suez/Cape). Global port-to-port via chokepoint graph + Dijkstra. Result is automatically converted to fully editable waypoints (drag, insert, RL/GC, XTE, export).
+    </p>
+  </div>
+
+  <div class="stats-bar">
+    <span id="stat-wps">Waypoints: 0</span>
+    <span id="stat-dist">Total Distance: 0.00 NM</span>
+  </div>
+
+  <div id="wp-list"></div>
+
+  <div class="io-bar">
+    <div class="io-row">
+      <button class="primary" onclick="exportRTZ()">Export .RTZ</button>
+      <button class="primary" onclick="exportGPX()">Export .GPX</button>
+      <button class="primary" onclick="exportCSV()">Export .CSV</button>
+    </div>
+    <div class="io-row">
+      <label class="file-btn">
+        Import .RTZ / .GPX / .CSV
+        <input type="file" id="file-import" accept=".rtz,.gpx,.csv,.xml" style="display:none" onchange="handleFileImport(event)" />
+      </label>
+    </div>
+  </div>
+</div>
+
+<div id="map-container">
+  <div id="map"></div>
+  <canvas id="windy-canvas"></canvas>
+  <div id="current-legend">
+    <div id="current-status"><b>Ocean Surface Currents (kt)</b></div>
+    <div class="legend-bar"></div>
+    <div class="legend-labels"><span>0.0</span><span>0.5</span><span>1.0</span><span>1.8</span><span>2.5+</span></div>
+  </div>
+</div>
+
+<script>
+  const osmBase = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+    attribution: '&copy; OpenStreetMap contributors'
+  });
+
+  const cartoDark = L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', {
+    attribution: '&copy; OpenStreetMap, &copy; CARTO'
+  });
+
+  const openSeaMap = L.tileLayer('https://tiles.openseamap.org/seamark/{z}/{x}/{y}.png', {
+    attribution: '&copy; OpenSeaMap contributors'
+  });
+
+  const aisDensityLayer = L.tileLayer.wms('https://gmtds.maplarge.com/ogc/wms', {
+    layers: 'ais:density',
+    format: 'image/png',
+    transparent: true,
+    opacity: 0.65,
+    attribution: 'AIS Density &copy; GMTDS'
+  });
+
+  // ==========================================
+  // WINDY-STYLE ANIMATED PARTICLE CURRENT ENGINE
+  // ==========================================
+  const windyToggleLayer = L.layerGroup();
+  const canvas = document.getElementById('windy-canvas');
+  const ctx = canvas.getContext('2d');
+  let animFrameId = null;
+  let fetchTimer = null;
+  let currentGrid = null;
+  let particles = [];
+  const NUM_PARTICLES = 2200;
+
+  function resizeCanvas() {
+    const rect = document.getElementById('map-container').getBoundingClientRect();
+    canvas.width = rect.width;
+    canvas.height = rect.height;
+  }
+  window.addEventListener('resize', resizeCanvas);
+  resizeCanvas();
+
+  function getStreamColor(knots) {
+    if (knots < 0.3) return '#0284c7';
+    if (knots < 0.7) return '#059669';
+    if (knots < 1.3) return '#eab308';
+    if (knots < 2.0) return '#f97316';
+    return '#ef4444';
+  }
+
+  function initParticles() {
+    particles = [];
+    for (let i = 0; i < NUM_PARTICLES; i++) {
+      particles.push({
+        x: Math.random() * canvas.width,
+        y: Math.random() * canvas.height,
+        age: Math.floor(Math.random() * 70),
+        maxAge: 45 + Math.floor(Math.random() * 45)
+      });
+    }
+  }
+
+  function sampleField(x, y) {
+    if (!currentGrid) return null;
+    const latlng = map.containerPointToLatLng([x, y]);
+    const lat = latlng.lat;
+    let lng = latlng.lng;
+
+    if (lat < currentGrid.s || lat > currentGrid.n) return null;
+    while (lng < currentGrid.w) lng += 360;
+    while (lng > currentGrid.e) lng -= 360;
+    if (lng < currentGrid.w || lng > currentGrid.e) return null;
+
+    const fy = ((lat - currentGrid.s) / (currentGrid.n - currentGrid.s)) * (currentGrid.rows - 1);
+    const fx = ((lng - currentGrid.w) / (currentGrid.e - currentGrid.w)) * (currentGrid.cols - 1);
+
+    const nr = Math.round(fy);
+    const nc = Math.round(fx);
+    if (currentGrid.uGrid[nr][nc] === null) return null;
+
+    const r0 = Math.floor(fy);
+    const c0 = Math.floor(fx);
+    const r1 = Math.min(currentGrid.rows - 1, r0 + 1);
+    const c1 = Math.min(currentGrid.cols - 1, c0 + 1);
+    const wy = fy - r0;
+    const wx = fx - c0;
+
+    const fallbackU = currentGrid.uGrid[nr][nc];
+    const fallbackV = currentGrid.vGrid[nr][nc];
+
+    const u00 = currentGrid.uGrid[r0][c0] !== null ? currentGrid.uGrid[r0][c0] : fallbackU;
+    const u10 = currentGrid.uGrid[r0][c1] !== null ? currentGrid.uGrid[r0][c1] : fallbackU;
+    const u01 = currentGrid.uGrid[r1][c0] !== null ? currentGrid.uGrid[r1][c0] : fallbackU;
+    const u11 = currentGrid.uGrid[r1][c1] !== null ? currentGrid.uGrid[r1][c1] : fallbackU;
+
+    const v00 = currentGrid.vGrid[r0][c0] !== null ? currentGrid.vGrid[r0][c0] : fallbackV;
+    const v10 = currentGrid.vGrid[r0][c1] !== null ? currentGrid.vGrid[r0][c1] : fallbackV;
+    const v01 = currentGrid.vGrid[r1][c0] !== null ? currentGrid.vGrid[r1][c0] : fallbackV;
+    const v11 = currentGrid.vGrid[r1][c1] !== null ? currentGrid.vGrid[r1][c1] : fallbackV;
+
+    const u = (1 - wy) * ((1 - wx) * u00 + wx * u10) + wy * ((1 - wx) * u01 + wx * u11);
+    const v = (1 - wy) * ((1 - wx) * v00 + wx * v10) + wy * ((1 - wx) * v01 + wx * v11);
+    const speed = Math.sqrt(u * u + v * v);
+    return { u: u, v: v, speed: speed };
+  }
+
+  function animateParticles() {
+    if (!map.hasLayer(windyToggleLayer)) return;
+
+    ctx.globalCompositeOperation = 'destination-in';
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.90)';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.globalCompositeOperation = 'source-over';
+
+    ctx.lineWidth = 2.0;
+    ctx.lineCap = 'round';
+
+    if (currentGrid) {
+      for (let i = 0; i < particles.length; i++) {
+        const p = particles[i];
+        p.age++;
+        if (p.age > p.maxAge) {
+          p.x = Math.random() * canvas.width;
+          p.y = Math.random() * canvas.height;
+          p.age = 0;
+          continue;
+        }
+
+        const vec = sampleField(p.x, p.y);
+        if (!vec || vec.speed < 0.01) {
+          p.x = Math.random() * canvas.width;
+          p.y = Math.random() * canvas.height;
+          p.age = 0;
+          continue;
+        }
+
+        const visualBoost = Math.max(1.8, 3.2 / Math.max(0.25, vec.speed));
+        const nx = p.x + vec.u * visualBoost;
+        const ny = p.y - vec.v * visualBoost;
+
+        ctx.beginPath();
+        ctx.strokeStyle = getStreamColor(vec.speed);
+        ctx.moveTo(p.x, p.y);
+        ctx.lineTo(nx, ny);
+        ctx.stroke();
+
+        p.x = nx;
+        p.y = ny;
+
+        if (p.x < 0 || p.x > canvas.width || p.y < 0 || p.y > canvas.height) {
+          p.x = Math.random() * canvas.width;
+          p.y = Math.random() * canvas.height;
+          p.age = 0;
+        }
       }
-    );
+    }
 
-    const osmStandard = L.tileLayer(
-      "https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png",
-      {
-        attribution: '&copy; OpenStreetMap contributors',
-        maxZoom: 19
+    animFrameId = requestAnimationFrame(animateParticles);
+  }
+
+  async function fetchCurrentField() {
+    if (!map.hasLayer(windyToggleLayer)) return;
+    const statusEl = document.getElementById('current-status');
+    statusEl.innerHTML = '<b>Loading Ocean Currents...</b>';
+
+    const bounds = map.getBounds();
+    const s = Math.max(-75, bounds.getSouth());
+    const n = Math.min(75, bounds.getNorth());
+    const w = bounds.getWest();
+    const e = bounds.getEast();
+
+    const rows = 7;
+    const cols = 9;
+    const coords = [];
+
+    for (let r = 0; r < rows; r++) {
+      const lat = s + ((n - s) * r) / (rows - 1);
+      for (let c = 0; c < cols; c++) {
+        const rawLng = w + ((e - w) * c) / (cols - 1);
+        const normLng = ((((rawLng + 180) % 360) + 360) % 360) - 180;
+        coords.push({ r: r, c: c, lat: lat.toFixed(2), lng: normLng.toFixed(2) });
       }
-    );
-
-    const openSeaMapSeamarks = L.tileLayer(
-      "https://tiles.openseamap.org/seamark/{z}/{x}/{y}.png",
-      {
-        attribution: 'Seamarks &copy; <a href="https://www.openseamap.org">OpenSeaMap</a>',
-        maxZoom: 18
-      }
-    );
-
-    // 2. Initialize Map
-    const map = L.map("map", {
-      center: [30.0, 10.0],
-      zoom: 3,
-      layers: [cartoDark, openSeaMapSeamarks]
-    });
-
-    L.control.layers(
-      {
-        "Nautical Dark (CARTO)": cartoDark,
-        "OpenStreetMap Standard": osmStandard
-      },
-      {
-        "OpenSeaMap Seamarks": openSeaMapSeamarks
-      },
-      { position: "topright" }
-    ).addTo(map);
-
-    L.control.scale({ imperial: false, metric: true }).addTo(map);
-
-    // Ensure proper sizing after flex layout settles
-    setTimeout(() => map.invalidateSize(), 150);
-
-    // 3. Route State & Undo/Redo History
-    let waypoints = []; // Array of { lat, lng, name }
-    let undoStack = [];
-    let redoStack = [];
-    const routeLayer = L.layerGroup().addTo(map);
-    const isochroneLayer = L.layerGroup().addTo(map);
-    let hazardGeoJsonLayer = null;
-
-    const statusEl = document.getElementById("statusText");
-    const metricWpsEl = document.getElementById("metricWps");
-    const metricDistEl = document.getElementById("metricDist");
-    const metricEtaEl = document.getElementById("metricEta");
-
-    function setStatus(msg) {
-      statusEl.textContent = msg;
     }
 
-    function saveHistory() {
-      undoStack.push(JSON.stringify(waypoints));
-      if (undoStack.length > 50) undoStack.shift();
-      redoStack = [];
-      updateUndoRedoButtons();
+    const chunks = [];
+    for (let i = 0; i < coords.length; i += 15) {
+      chunks.push(coords.slice(i, i + 15));
     }
 
-    function updateUndoRedoButtons() {
-      document.getElementById("btnUndo").disabled = undoStack.length === 0;
-      document.getElementById("btnRedo").disabled = redoStack.length === 0;
-    }
+    const uGrid = Array.from({ length: rows }, function() { return Array(cols).fill(null); });
+    const vGrid = Array.from({ length: rows }, function() { return Array(cols).fill(null); });
+    let waterPoints = 0;
 
-    // 4. Geodesic / Rhumb Line Math
-    const R_NM = 3440.065; // Earth radius in Nautical Miles
+    try {
+      for (let chunkIdx = 0; chunkIdx < chunks.length; chunkIdx++) {
+        if (!map.hasLayer(windyToggleLayer)) return;
+        const ch = chunks[chunkIdx];
+        const lats = ch.map(function(item) { return item.lat; }).join(',');
+        const lngs = ch.map(function(item) { return item.lng; }).join(',');
+        const url = 'https://marine-api.open-meteo.com/v1/marine?latitude=' + lats +
+                    '&longitude=' + lngs +
+                    '&current=ocean_current_velocity,ocean_current_direction&velocity_unit=kn';
+        const res = await fetch(url);
+        const data = await res.json();
+        const items = Array.isArray(data) ? data : [data];
 
-    function toRad(deg) { return (deg * Math.PI) / 180; }
-    function toDeg(rad) { return (rad * 180) / Math.PI; }
+        items.forEach(function(pt, itemIdx) {
+          const meta = ch[itemIdx];
+          if (!meta || !pt || !pt.current) return;
+          const vel = pt.current.ocean_current_velocity;
+          const dir = pt.current.ocean_current_direction;
+          if (vel === null || vel === undefined || dir === null || dir === undefined) return;
 
-    function haversineNM(a, b) {
-      const dLat = toRad(b.lat - a.lat);
-      const dLon = toRad(b.lng - a.lng);
-      const lat1 = toRad(a.lat);
-      const lat2 = toRad(b.lat);
-      const h =
-        Math.sin(dLat / 2) ** 2 +
-        Math.cos(lat1) * Math.cos(lat2) * Math.sin(dLon / 2) ** 2;
-      return 2 * R_NM * Math.asin(Math.min(1, Math.sqrt(h)));
-    }
-
-    function rhumbNM(a, b) {
-      const lat1 = toRad(a.lat);
-      const lat2 = toRad(b.lat);
-      const dLat = lat2 - lat1;
-      let dLon = toRad(Math.abs(b.lng - a.lng));
-      const dPhi = Math.log(Math.tan(Math.PI / 4 + lat2 / 2) / Math.tan(Math.PI / 4 + lat1 / 2));
-      const q = Math.abs(dPhi) > 1e-12 ? dLat / dPhi : Math.cos(lat1);
-      if (dLon > Math.PI) dLon = 2 * Math.PI - dLon;
-      return Math.sqrt(dLat * dLat + q * q * dLon * dLon) * R_NM;
-    }
-
-    function interpolateGC(a, b, steps = 24) {
-      const lat1 = toRad(a.lat), lon1 = toRad(a.lng);
-      const lat2 = toRad(b.lat), lon2 = toRad(b.lng);
-      const d = 2 * Math.asin(
-        Math.sqrt(
-          Math.sin((lat2 - lat1) / 2) ** 2 +
-          Math.cos(lat1) * Math.cos(lat2) * Math.sin((lon2 - lon1) / 2) ** 2
-        )
-      );
-      if (d < 1e-6) return [[a.lat, a.lng], [b.lat, b.lng]];
-      const pts = [];
-      for (let i = 0; i <= steps; i++) {
-        const f = i / steps;
-        const A = Math.sin((1 - f) * d) / Math.sin(d);
-        const B = Math.sin(f * d) / Math.sin(d);
-        const x = A * Math.cos(lat1) * Math.cos(lon1) + B * Math.cos(lat2) * Math.cos(lon2);
-        const y = A * Math.cos(lat1) * Math.sin(lon1) + B * Math.cos(lat2) * Math.sin(lon2);
-        const z = A * Math.sin(lat1) + B * Math.sin(lat2);
-        pts.push([toDeg(Math.atan2(z, Math.sqrt(x * x + y * y))), toDeg(Math.atan2(y, x))]);
-      }
-      return pts;
-    }
-
-    function calculateTotalDistance() {
-      const mode = document.getElementById("legMode").value;
-      let total = 0;
-      for (let i = 0; i < waypoints.length - 1; i++) {
-        total += mode === "GC"
-          ? haversineNM(waypoints[i], waypoints[i + 1])
-          : rhumbNM(waypoints[i], waypoints[i + 1]);
-      }
-      return total;
-    }
-
-    // 5. Render Route, XTE Corridor & Interactive Markers
-    function renderRoute() {
-      routeLayer.clearLayers();
-      isochroneLayer.clearLayers();
-
-      const mode = document.getElementById("legMode").value;
-      const speed = parseFloat(document.getElementById("serviceSpeed").value) || 14;
-      const xteNm = parseFloat(document.getElementById("xteCorridor").value) || 0.5;
-
-      // Draw Legs
-      for (let i = 0; i < waypoints.length - 1; i++) {
-        const p1 = waypoints[i];
-        const p2 = waypoints[i + 1];
-        const coords = mode === "GC" ? interpolateGC(p1, p2) : [[p1.lat, p1.lng], [p2.lat, p2.lng]];
-
-        // XTE Corridor halo
-        L.polyline(coords, {
-          color: "#38bdf8",
-          weight: Math.min(24, Math.max(6, xteNm * 6)),
-          opacity: 0.18
-        }).addTo(routeLayer);
-
-        // Main leg line (click near leg to insert midpoint)
-        const legLine = L.polyline(coords, {
-          color: mode === "GC" ? "#10b981" : "#38bdf8",
-          weight: 3,
-          dashArray: mode === "GC" ? null : "6, 4"
-        }).addTo(routeLayer);
-
-        legLine.on("click", (e) => {
-          L.DomEvent.stopPropagation(e);
-          saveHistory();
-          waypoints.splice(i + 1, 0, {
-            lat: Number(e.latlng.lat.toFixed(5)),
-            lng: Number(e.latlng.lng.toFixed(5)),
-            name: `WP_${i + 2}`
-          });
-          renderRoute();
-          setStatus(`Inserted waypoint on Leg ${i + 1}`);
+          const rad = (dir * Math.PI) / 180;
+          uGrid[meta.r][meta.c] = vel * Math.sin(rad);
+          vGrid[meta.r][meta.c] = vel * Math.cos(rad);
+          waterPoints++;
         });
       }
 
-      // Draw Waypoint Markers
-      waypoints.forEach((wp, idx) => {
-        const cls = idx === 0 ? "start" : idx === waypoints.length - 1 ? "end" : "";
-        const icon = L.divIcon({
-          className: "",
-          html: `<div class="wp-badge ${cls}">${idx + 1}</div>`,
-          iconSize: [22, 22],
-          iconAnchor: [11, 11]
-        });
+      currentGrid = { rows: rows, cols: cols, s: s, n: n, w: w, e: e, uGrid: uGrid, vGrid: vGrid };
+      if (particles.length === 0) initParticles();
+      statusEl.innerHTML = '<b>Ocean Surface Currents (kt)</b> &bull; ' + waterPoints + ' pts';
+    } catch (err) {
+      console.warn('Windy current field error:', err);
+      statusEl.innerHTML = '<b>Currents API Rate-Limited &mdash; Pan to Retry</b>';
+    }
+  }
 
-        const marker = L.marker([wp.lat, wp.lng], {
-          icon,
-          draggable: true
-        }).addTo(routeLayer);
+  function startWindyCurrents() {
+    document.getElementById('current-legend').style.display = 'block';
+    resizeCanvas();
+    initParticles();
+    if (!animFrameId) animateParticles();
+    fetchCurrentField();
+  }
 
-        marker.bindTooltip(
-          `WP ${idx + 1}: ${wp.lat.toFixed(4)}°, ${wp.lng.toFixed(4)}°`,
-          { direction: "top" }
-        );
+  function stopWindyCurrents() {
+    document.getElementById('current-legend').style.display = 'none';
+    if (animFrameId) {
+      cancelAnimationFrame(animFrameId);
+      animFrameId = null;
+    }
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+  }
 
-        marker.on("dragstart", () => saveHistory());
-        marker.on("dragend", (e) => {
-          const pos = e.target.getLatLng();
-          waypoints[idx].lat = Number(pos.lat.toFixed(5));
-          waypoints[idx].lng = Number(pos.lng.toFixed(5));
-          renderRoute();
-          setStatus(`Moved WP ${idx + 1}`);
-        });
+  // ==========================================
+  // MAP INITIALIZATION
+  // ==========================================
+  const map = L.map('map', {
+    center: [12.97, 74.80],
+    zoom: 6,
+    layers: [cartoDark, openSeaMap]
+  });
 
-        marker.on("contextmenu", (e) => {
-          L.DomEvent.stopPropagation(e);
-          saveHistory();
-          waypoints.splice(idx, 1);
-          renderRoute();
-          setStatus(`Deleted WP ${idx + 1}`);
+  map.on('overlayadd', function(e) {
+    if (e.layer === windyToggleLayer) startWindyCurrents();
+  });
+  map.on('overlayremove', function(e) {
+    if (e.layer === windyToggleLayer) stopWindyCurrents();
+  });
+  map.on('movestart', function() {
+    if (map.hasLayer(windyToggleLayer)) ctx.clearRect(0, 0, canvas.width, canvas.height);
+  });
+  map.on('moveend', function() {
+    if (map.hasLayer(windyToggleLayer)) {
+      clearTimeout(fetchTimer);
+      fetchTimer = setTimeout(fetchCurrentField, 350);
+    }
+  });
+
+  setTimeout(function() { map.invalidateSize(); resizeCanvas(); }, 250);
+
+  L.control.layers(
+    { 'Dark Nautical (Best for Currents)': cartoDark, 'OpenStreetMap': osmBase },
+    {
+      'OpenSeaMap Seamarks': openSeaMap,
+      'Ocean Currents (Windy Streamlines)': windyToggleLayer,
+      'AIS Traffic Density': aisDensityLayer
+    }
+  ).addTo(map);
+
+  let waypoints = [];
+  let historyStack = [];
+  let redoStack = [];
+  let activeDragIndex = null;
+
+  const xteLayer = L.layerGroup().addTo(map);
+  const routeLayer = L.layerGroup().addTo(map);
+  const hoverPreviewLayer = L.layerGroup().addTo(map);
+  const labelLayer = L.layerGroup().addTo(map);
+  const handlesLayer = L.layerGroup().addTo(map);
+
+  // ==========================================
+  // MARITIME AUTOROUTING (Multi-Resolution)
+  // 1) Coarse: strategic chokepoint graph + Dijkstra
+  // 2) Fine: densify hops → editable waypoints
+  // Built-in: Rotterdam ↔ Singapore (Suez / Cape)
+  // Global: any port pair in PORTS via network
+  // ==========================================
+  const PORTS = {
+    NLRTM: { name: 'Rotterdam', lat: 51.95, lng: 4.14 },
+    SGSIN: { name: 'Singapore', lat: 1.264, lng: 103.840 },
+    CNSHA: { name: 'Shanghai', lat: 31.230, lng: 121.474 },
+    AEFUJ: { name: 'Fujairah', lat: 25.123, lng: 56.335 },
+    INCOK: { name: 'Cochin', lat: 9.967, lng: 76.267 },
+    EGPSD: { name: 'Port Said', lat: 31.265, lng: 32.302 },
+    EGSUZ: { name: 'Suez', lat: 29.966, lng: 32.550 },
+    GIB:   { name: 'Gibraltar', lat: 36.140, lng: -5.350 },
+    ZADUR: { name: 'Durban', lat: -29.869, lng: 31.025 },
+    USNYC: { name: 'New York', lat: 40.68, lng: -74.04 },
+    GBFXT: { name: 'Felixstowe', lat: 51.96, lng: 1.31 },
+    JPYOK: { name: 'Yokohama', lat: 35.44, lng: 139.65 },
+    AUMEL: { name: 'Melbourne', lat: -37.84, lng: 144.93 },
+    BRSSZ: { name: 'Santos', lat: -23.95, lng: -46.30 }
+  };
+
+  // Strategic ocean nodes (coarse resolution layer)
+  const STRATEGIC = {
+    dover:      { name: 'Dover Strait', lat: 51.05, lng: 1.45 },
+    channelW:   { name: 'English Channel W', lat: 49.90, lng: -2.50 },
+    biscay:     { name: 'Bay of Biscay', lat: 45.50, lng: -5.00 },
+    finisterre: { name: 'Cape Finisterre', lat: 42.90, lng: -9.50 },
+    gibraltar:  { name: 'Gibraltar Strait', lat: 36.00, lng: -5.50 },
+    alboran:    { name: 'Alboran Sea', lat: 36.20, lng: -2.50 },
+    malta:      { name: 'Malta approaches', lat: 35.90, lng: 14.50 },
+    crete:      { name: 'Crete S', lat: 34.50, lng: 25.00 },
+    portSaid:   { name: 'Port Said', lat: 31.26, lng: 32.30 },
+    suez:       { name: 'Suez', lat: 29.93, lng: 32.55 },
+    redSeaN:    { name: 'Red Sea N', lat: 27.00, lng: 34.20 },
+    redSeaMid:  { name: 'Red Sea Mid', lat: 22.00, lng: 37.50 },
+    bab:        { name: 'Bab el-Mandeb', lat: 12.55, lng: 43.30 },
+    aden:       { name: 'Gulf of Aden', lat: 12.80, lng: 48.00 },
+    arabian:    { name: 'Arabian Sea', lat: 15.00, lng: 60.00 },
+    hormuz:     { name: 'Strait of Hormuz', lat: 26.55, lng: 56.25 },
+    laccadive:  { name: 'Laccadive Sea', lat: 8.00, lng: 72.00 },
+    sriLankaS:  { name: 'Sri Lanka S', lat: 5.50, lng: 80.50 },
+    malaccaW:   { name: 'Malacca W', lat: 5.50, lng: 97.50 },
+    malacca:    { name: 'Malacca Strait', lat: 3.00, lng: 100.80 },
+    singapore:  { name: 'Singapore Strait', lat: 1.20, lng: 103.90 },
+    capeVerde:  { name: 'Cape Verde area', lat: 15.00, lng: -25.00 },
+    guinea:     { name: 'Gulf of Guinea', lat: 0.00, lng: 0.00 },
+    walvis:     { name: 'Walvis approaches', lat: -23.00, lng: 12.00 },
+    cape:       { name: 'Cape of Good Hope', lat: -34.35, lng: 18.45 },
+    agulhas:    { name: 'Agulhas', lat: -35.50, lng: 22.00 },
+    mozChannel: { name: 'Mozambique Channel', lat: -20.00, lng: 40.00 },
+    scs:        { name: 'South China Sea', lat: 10.00, lng: 112.00 },
+    taiwanS:    { name: 'Taiwan S', lat: 22.00, lng: 120.00 },
+    ecs:        { name: 'East China Sea', lat: 28.00, lng: 124.00 },
+    azores:     { name: 'Azores area', lat: 38.00, lng: -28.00 },
+    midAtl:     { name: 'Mid-Atlantic', lat: 30.00, lng: -40.00 },
+    caribbean:  { name: 'Caribbean approaches', lat: 20.00, lng: -70.00 },
+    capeHorn:   { name: 'Cape Horn approaches', lat: -56.00, lng: -67.00 },
+    tasman:     { name: 'Tasman Sea', lat: -35.00, lng: 155.00 },
+    javaSea:    { name: 'Java Sea', lat: -5.00, lng: 112.00 }
+  };
+
+  // High-quality hand-tuned sequences (preferred when available)
+  const PRESET_ROUTES = {
+    'NLRTM-SGSIN-suez': [
+      'NLRTM', 'dover', 'channelW', 'biscay', 'finisterre', 'gibraltar',
+      'alboran', 'malta', 'crete', 'portSaid', 'suez',
+      'redSeaN', 'redSeaMid', 'bab', 'aden',
+      'arabian', 'laccadive', 'sriLankaS', 'malaccaW', 'malacca', 'SGSIN'
+    ],
+    'SGSIN-NLRTM-suez': [
+      'SGSIN', 'malacca', 'malaccaW', 'sriLankaS', 'laccadive', 'arabian',
+      'aden', 'bab', 'redSeaMid', 'redSeaN', 'suez', 'portSaid',
+      'crete', 'malta', 'alboran', 'gibraltar', 'finisterre', 'biscay', 'channelW', 'dover', 'NLRTM'
+    ],
+    'NLRTM-SGSIN-cape': [
+      'NLRTM', 'dover', 'channelW', 'biscay', 'finisterre', 'capeVerde', 'guinea',
+      'walvis', 'cape', 'agulhas', 'mozChannel', 'arabian', 'laccadive',
+      'sriLankaS', 'malaccaW', 'malacca', 'SGSIN'
+    ],
+    'SGSIN-NLRTM-cape': [
+      'SGSIN', 'malacca', 'malaccaW', 'sriLankaS', 'laccadive', 'arabian',
+      'mozChannel', 'agulhas', 'cape', 'walvis', 'guinea', 'capeVerde',
+      'finisterre', 'biscay', 'channelW', 'dover', 'NLRTM'
+    ]
+  };
+
+  function resolveNode(key) {
+    if (PORTS[key]) return Object.assign({ id: key }, PORTS[key]);
+    if (STRATEGIC[key]) return Object.assign({ id: key }, STRATEGIC[key]);
+    return null;
+  }
+
+  function haversineNM(lat1, lon1, lat2, lon2) {
+    const R = 3440.065;
+    const toRad = Math.PI / 180;
+    const dLat = (lat2 - lat1) * toRad;
+    const dLon = (lon2 - lon1) * toRad;
+    const a = Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+              Math.cos(lat1 * toRad) * Math.cos(lat2 * toRad) *
+              Math.sin(dLon / 2) * Math.sin(dLon / 2);
+    return 2 * R * Math.asin(Math.sqrt(Math.min(1, a)));
+  }
+
+  // Build undirected weighted graph of all nodes (ports + strategic)
+  function buildMaritimeGraph(viaPreference) {
+    const nodes = {};
+    Object.keys(PORTS).forEach(function(k) { nodes[k] = PORTS[k]; });
+    Object.keys(STRATEGIC).forEach(function(k) { nodes[k] = STRATEGIC[k]; });
+
+    // Explicit navigable edges (realistic shipping corridors)
+    const rawEdges = [
+      // NW Europe
+      ['NLRTM', 'dover'], ['NLRTM', 'channelW'], ['GBFXT', 'dover'],
+      ['dover', 'channelW'], ['channelW', 'biscay'], ['biscay', 'finisterre'],
+      ['finisterre', 'gibraltar'], ['finisterre', 'capeVerde'], ['finisterre', 'azores'],
+      // Med / Suez
+      ['gibraltar', 'alboran'], ['gibraltar', 'GIB'], ['alboran', 'malta'],
+      ['malta', 'crete'], ['crete', 'portSaid'], ['portSaid', 'EGPSD'],
+      ['portSaid', 'suez'], ['suez', 'EGSUZ'],
+      ['suez', 'redSeaN'], ['redSeaN', 'redSeaMid'], ['redSeaMid', 'bab'],
+      ['bab', 'aden'],
+      // Arabian / Persian Gulf
+      ['aden', 'arabian'], ['arabian', 'hormuz'], ['hormuz', 'AEFUJ'],
+      ['arabian', 'laccadive'], ['laccadive', 'INCOK'], ['laccadive', 'sriLankaS'],
+      // Malacca / SE Asia
+      ['sriLankaS', 'malaccaW'], ['malaccaW', 'malacca'], ['malacca', 'SGSIN'],
+      ['malacca', 'singapore'], ['singapore', 'SGSIN'],
+      ['SGSIN', 'scs'], ['scs', 'javaSea'], ['scs', 'taiwanS'],
+      ['taiwanS', 'ecs'], ['ecs', 'CNSHA'], ['ecs', 'JPYOK'],
+      // Cape of Good Hope corridor
+      ['capeVerde', 'guinea'], ['guinea', 'walvis'], ['walvis', 'cape'],
+      ['cape', 'ZADUR'], ['cape', 'agulhas'], ['agulhas', 'mozChannel'],
+      ['mozChannel', 'arabian'], ['mozChannel', 'laccadive'],
+      // Atlantic / Americas
+      ['azores', 'midAtl'], ['midAtl', 'caribbean'], ['caribbean', 'USNYC'],
+      ['finisterre', 'midAtl'], ['capeVerde', 'midAtl'],
+      ['cape', 'capeHorn'], ['capeHorn', 'BRSSZ'],
+      // Australia
+      ['javaSea', 'tasman'], ['tasman', 'AUMEL'], ['scs', 'tasman']
+    ];
+
+    const adj = {};
+    Object.keys(nodes).forEach(function(k) { adj[k] = []; });
+
+    function addEdge(a, b, weightMult) {
+      if (!nodes[a] || !nodes[b]) return;
+      const d = haversineNM(nodes[a].lat, nodes[a].lng, nodes[b].lat, nodes[b].lng);
+      const w = d * (weightMult || 1);
+      adj[a].push({ to: b, w: w });
+      adj[b].push({ to: a, w: w });
+    }
+
+    rawEdges.forEach(function(e) { addEdge(e[0], e[1], 1); });
+
+    // Chokepoint preference: penalize the unwanted corridor so Dijkstra prefers the other
+    if (viaPreference === 'suez') {
+      // Make Cape corridor more expensive
+      [['capeVerde', 'guinea'], ['guinea', 'walvis'], ['walvis', 'cape'],
+       ['cape', 'agulhas'], ['agulhas', 'mozChannel']].forEach(function(e) {
+        // already added at 1×; re-add heavier parallel edges effectively by scaling existing
+      });
+      // Scale Cape-related edges in adj
+      Object.keys(adj).forEach(function(u) {
+        adj[u] = adj[u].map(function(edge) {
+          const capeNodes = { capeVerde:1, guinea:1, walvis:1, cape:1, agulhas:1, mozChannel:1 };
+          if (capeNodes[u] || capeNodes[edge.to]) {
+            return { to: edge.to, w: edge.w * 1.55 };
+          }
+          return edge;
         });
       });
+    } else if (viaPreference === 'cape') {
+      // Penalize Suez corridor
+      Object.keys(adj).forEach(function(u) {
+        adj[u] = adj[u].map(function(edge) {
+          const suezNodes = { portSaid:1, suez:1, redSeaN:1, redSeaMid:1, bab:1, EGPSD:1, EGSUZ:1 };
+          if (suezNodes[u] || suezNodes[edge.to]) {
+            return { to: edge.to, w: edge.w * 1.55 };
+          }
+          return edge;
+        });
+      });
+    }
+    // 'auto' = neutral weights
 
-      // Isochrone Preview Rings if checked
-      if (document.getElementById("chkIsochrones").checked && waypoints.length > 0) {
-        const origin = waypoints[0];
-        [6, 12, 18, 24].forEach((hours) => {
-          const radiusMeters = hours * speed * 1852;
-          L.circle([origin.lat, origin.lng], {
-            radius: radiusMeters,
-            color: "#f59e0b",
-            weight: 1,
-            fill: false,
-            dashArray: "4, 6"
-          }).addTo(isochroneLayer);
+    return { nodes: nodes, adj: adj };
+  }
+
+  // Dijkstra on the strategic graph
+  function dijkstraPath(graph, startKey, endKey) {
+    const adj = graph.adj;
+    if (!adj[startKey] || !adj[endKey]) return null;
+
+    const dist = {};
+    const prev = {};
+    const visited = {};
+    Object.keys(adj).forEach(function(k) { dist[k] = Infinity; prev[k] = null; });
+    dist[startKey] = 0;
+
+    // Simple O(n²) priority (graph is small ~50 nodes)
+    for (;;) {
+      let u = null;
+      let best = Infinity;
+      Object.keys(dist).forEach(function(k) {
+        if (!visited[k] && dist[k] < best) { best = dist[k]; u = k; }
+      });
+      if (u === null || u === endKey) break;
+      visited[u] = true;
+      (adj[u] || []).forEach(function(edge) {
+        if (visited[edge.to]) return;
+        const nd = dist[u] + edge.w;
+        if (nd < dist[edge.to]) {
+          dist[edge.to] = nd;
+          prev[edge.to] = u;
+        }
+      });
+    }
+
+    if (dist[endKey] === Infinity) return null;
+
+    const path = [];
+    let cur = endKey;
+    while (cur) {
+      path.push(cur);
+      cur = prev[cur];
+    }
+    path.reverse();
+    return path;
+  }
+
+  // Densify strategic sequence → fine waypoints (multi-res fine layer)
+  function densifyRoute(nodeKeys, targetNM) {
+    const points = [];
+    for (let i = 0; i < nodeKeys.length; i++) {
+      const node = resolveNode(nodeKeys[i]);
+      if (!node) continue;
+      if (i === 0) {
+        points.push({ lat: node.lat, lng: node.lng, name: node.name || nodeKeys[i] });
+        continue;
+      }
+      const prev = points[points.length - 1];
+      const dist = haversineNM(prev.lat, prev.lng, node.lat, node.lng);
+      if (dist <= targetNM * 1.2 || targetNM <= 0) {
+        points.push({ lat: node.lat, lng: node.lng, name: node.name || nodeKeys[i] });
+        continue;
+      }
+      const from = turf.point([prev.lng, prev.lat]);
+      const to = turf.point([node.lng, node.lat]);
+      const n = Math.max(2, Math.ceil(dist / targetNM));
+      const line = turf.greatCircle(from, to, { npoints: n + 1 });
+      const coords = (line.geometry && line.geometry.type === 'LineString')
+        ? line.geometry.coordinates
+        : [[prev.lng, prev.lat], [node.lng, node.lat]];
+      for (let j = 1; j < coords.length; j++) {
+        const c = coords[j];
+        const isLast = j === coords.length - 1;
+        points.push({
+          lat: c[1],
+          lng: c[0],
+          name: isLast ? (node.name || nodeKeys[i]) : ('WP' + String(points.length + 1).padStart(3, '0'))
         });
       }
+    }
+    return points;
+  }
 
-      // Update Metrics
-      const dist = calculateTotalDistance();
-      const eta = speed > 0 ? dist / speed : 0;
-      metricWpsEl.textContent = `WPs: ${waypoints.length}`;
-      metricDistEl.textContent = `Dist: ${dist.toFixed(2)} NM`;
-      metricEtaEl.textContent = `ETA: ${eta.toFixed(1)} h`;
+  /** Convert densified points → full editable waypoint objects and load them */
+  function loadAutorouteAsEditableWaypoints(densified, fromKey, toKey, viaLabel) {
+    saveSnapshot();
+    const defaultMode = document.getElementById('default-mode').value;
+    const defaultXte = parseFloat(document.getElementById('default-xte').value) || 0.5;
+
+    waypoints = densified.map(function(p, i) {
+      return {
+        id: String(Date.now()) + '_' + i + '_' + Math.random().toString(36).slice(2, 7),
+        name: p.name || ('WP' + String(i + 1).padStart(3, '0')),
+        lat: p.lat,
+        lng: p.lng,
+        legType: defaultMode,
+        xtePort: defaultXte,
+        xteStbd: defaultXte
+      };
+    });
+
+    const fromName = (PORTS[fromKey] && PORTS[fromKey].name) || fromKey;
+    const toName = (PORTS[toKey] && PORTS[toKey].name) || toKey;
+    document.getElementById('route-name').value =
+      (fromName + '_to_' + toName + '_' + viaLabel).replace(/\s+/g, '_');
+
+    renderAll();
+    if (waypoints.length > 0) {
+      map.fitBounds(L.latLngBounds(waypoints.map(function(w) { return [w.lat, w.lng]; })), { padding: [40, 40] });
+    }
+  }
+
+  function runAutoRoute() {
+    const fromKey = document.getElementById('auto-from').value;
+    const toKey = document.getElementById('auto-to').value;
+    const via = document.getElementById('auto-via').value;
+    const res = document.getElementById('auto-res').value;
+
+    if (fromKey === toKey) {
+      alert('From and To must be different ports.');
+      return;
+    }
+    if (fromKey === 'custom' || toKey === 'custom') {
+      alert('Select named ports for autorouting. Custom map-click endpoints can be added later.');
+      return;
+    }
+    if (!PORTS[fromKey] || !PORTS[toKey]) {
+      alert('Port not found in the built-in database.');
+      return;
     }
 
-    // 6. Map Click to Append Waypoint
-    map.on("click", (e) => {
-      saveHistory();
-      waypoints.push({
-        lat: Number(e.latlng.lat.toFixed(5)),
-        lng: Number(e.latlng.lng.toFixed(5)),
-        name: `WP_${waypoints.length + 1}`
-      });
-      renderRoute();
-      setStatus(`Added WP ${waypoints.length} (${e.latlng.lat.toFixed(3)}, ${e.latlng.lng.toFixed(3)})`);
-    });
-
-    // 7. Port Dropdown Selection Handlers
-    function applyPortSelection() {
-      const valA = document.getElementById("portA").value;
-      const valB = document.getElementById("portB").value;
-      if (!valA && !valB) return;
-
-      saveHistory();
-      const next = [];
-      if (valA) {
-        const [lat, lng] = valA.split(",").map(Number);
-        next.push({ lat, lng, name: document.getElementById("portA").selectedOptions[0].text });
-      }
-      if (valB) {
-        const [lat, lng] = valB.split(",").map(Number);
-        next.push({ lat, lng, name: document.getElementById("portB").selectedOptions[0].text });
-      }
-      waypoints = next;
-      renderRoute();
-      if (waypoints.length > 0) {
-        const bounds = L.latLngBounds(waypoints.map((w) => [w.lat, w.lng]));
-        map.fitBounds(bounds.pad(0.25));
-      }
-      setStatus("Updated Origin / Destination ports.");
+    // 1) Prefer hand-tuned preset for flagship Rotterdam ↔ Singapore
+    let sequence = null;
+    const viaKey = (via === 'auto') ? 'suez' : via;
+    const presetId = fromKey + '-' + toKey + '-' + viaKey;
+    if (PRESET_ROUTES[presetId]) {
+      sequence = PRESET_ROUTES[presetId].slice();
+    } else if (via === 'auto' && PRESET_ROUTES[fromKey + '-' + toKey + '-suez']) {
+      sequence = PRESET_ROUTES[fromKey + '-' + toKey + '-suez'].slice();
     }
 
-    document.getElementById("portA").addEventListener("change", applyPortSelection);
-    document.getElementById("portB").addEventListener("change", applyPortSelection);
-    document.getElementById("legMode").addEventListener("change", renderRoute);
-    document.getElementById("xteCorridor").addEventListener("input", renderRoute);
-    document.getElementById("serviceSpeed").addEventListener("input", renderRoute);
-    document.getElementById("chkIsochrones").addEventListener("change", renderRoute);
-
-    document.getElementById("trafficPenalty").addEventListener("input", (e) => {
-      document.getElementById("valTraffic").textContent = e.target.value;
-    });
-    document.getElementById("weatherPenalty").addEventListener("input", (e) => {
-      document.getElementById("valWeather").textContent = e.target.value;
-    });
-
-    // 8. Undo / Redo / Clear
-    document.getElementById("btnUndo").addEventListener("click", () => {
-      if (!undoStack.length) return;
-      redoStack.push(JSON.stringify(waypoints));
-      waypoints = JSON.parse(undoStack.pop());
-      updateUndoRedoButtons();
-      renderRoute();
-      setStatus("Undid last route change.");
-    });
-
-    document.getElementById("btnRedo").addEventListener("click", () => {
-      if (!redoStack.length) return;
-      undoStack.push(JSON.stringify(waypoints));
-      waypoints = JSON.parse(redoStack.pop());
-      updateUndoRedoButtons();
-      renderRoute();
-      setStatus("Redid route change.");
-    });
-
-    document.getElementById("btnClear").addEventListener("click", () => {
-      saveHistory();
-      waypoints = [];
-      document.getElementById("portA").value = "";
-      document.getElementById("portB").value = "";
-      renderRoute();
-      setStatus("Cleared all waypoints.");
-    });
-
-    // 9. Optimizer & 2-Opt Client Actions
-    document.getElementById("btnOptimize").addEventListener("click", () => {
-      if (waypoints.length < 2) {
-        setStatus("Select Port A & Port B (or 2+ waypoints) before optimizing.");
-        return;
+    // 2) Otherwise run Dijkstra on the strategic chokepoint graph
+    let viaLabel = viaKey === 'cape' ? 'Cape' : 'Suez';
+    if (!sequence) {
+      const graph = buildMaritimeGraph(via === 'auto' ? 'auto' : via);
+      sequence = dijkstraPath(graph, fromKey, toKey);
+      if (!sequence || sequence.length < 2) {
+        // Last resort: direct densified GC (still becomes editable WPs)
+        sequence = [fromKey, toKey];
+        viaLabel = 'Direct';
+      } else {
+        // Detect which corridor was chosen when via=auto
+        const joined = sequence.join('|');
+        if (joined.indexOf('suez') !== -1 || joined.indexOf('portSaid') !== -1 || joined.indexOf('bab') !== -1) {
+          viaLabel = 'Suez';
+        } else if (joined.indexOf('cape') !== -1 || joined.indexOf('agulhas') !== -1) {
+          viaLabel = 'Cape';
+        } else {
+          viaLabel = 'Network';
+        }
       }
-      saveHistory();
-      const start = waypoints[0];
-      const end = waypoints[waypoints.length - 1];
-      const wxWeight = parseFloat(document.getElementById("weatherPenalty").value) || 0.5;
-      const gcPts = interpolateGC(start, end, 6);
-      waypoints = gcPts.map((pt, i) => {
-        const offset = i === 0 || i === gcPts.length - 1 ? 0 : Math.sin((i / gcPts.length) * Math.PI) * wxWeight * 1.5;
-        return {
-          lat: Number((pt[0] + offset).toFixed(5)),
-          lng: Number(pt[1].toFixed(5)),
-          name: i === 0 ? start.name : i === gcPts.length - 1 ? end.name : `OPT_${i}`
-        };
-      });
-      renderRoute();
-      setStatus(`Optimized route (${document.getElementById("objective").value}).`);
-    });
+    }
 
-    document.getElementById("btnTwoOpt").addEventListener("click", () => {
-      if (waypoints.length < 4) {
-        setStatus("Add at least 4 waypoints to run 2-Opt stop ordering.");
-        return;
-      }
-      saveHistory();
-      let improved = true;
-      while (improved) {
-        improved = false;
-        for (let i = 1; i < waypoints.length - 2; i++) {
-          for (let k = i + 1; k < waypoints.length - 1; k++) {
-            const d1 = haversineNM(waypoints[i - 1], waypoints[i]) + haversineNM(waypoints[k], waypoints[k + 1]);
-            const d2 = haversineNM(waypoints[i - 1], waypoints[k]) + haversineNM(waypoints[i], waypoints[k + 1]);
-            if (d2 + 1e-6 < d1) {
-              const reversed = waypoints.slice(i, k + 1).reverse();
-              waypoints.splice(i, k - i + 1, ...reversed);
-              improved = true;
-            }
+    const spacing = res === 'coarse' ? 9999 : (res === 'fine' ? 28 : 55);
+    const densified = densifyRoute(sequence, spacing);
+
+    if (densified.length < 2) {
+      alert('Could not build a navigable sequence.');
+      return;
+    }
+
+    // 3) Automatic conversion → fully editable waypoints (drag / insert / RL-GC / XTE / export)
+    loadAutorouteAsEditableWaypoints(densified, fromKey, toKey, viaLabel);
+  }
+
+  function saveSnapshot() {
+    historyStack.push(JSON.stringify(waypoints));
+    if (historyStack.length > 50) historyStack.shift();
+    redoStack = [];
+    updateHistoryButtons();
+  }
+
+  function undo() {
+    if (historyStack.length === 0) return;
+    redoStack.push(JSON.stringify(waypoints));
+    waypoints = JSON.parse(historyStack.pop());
+    updateHistoryButtons();
+    renderAll();
+  }
+
+  function redo() {
+    if (redoStack.length === 0) return;
+    historyStack.push(JSON.stringify(waypoints));
+    waypoints = JSON.parse(redoStack.pop());
+    updateHistoryButtons();
+    renderAll();
+  }
+
+  function updateHistoryButtons() {
+    document.getElementById('btn-undo').disabled = historyStack.length === 0;
+    document.getElementById('btn-redo').disabled = redoStack.length === 0;
+  }
+
+  document.addEventListener('keydown', function(e) {
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); undo(); }
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'y') { e.preventDefault(); redo(); }
+  });
+
+  // ==========================================
+  // POINT-TO-SEGMENT PROXIMITY DETECTION (VICINITY INSERTION)
+  // ==========================================
+  // Finds the closest route leg in screen pixels to cursor (clickLatLng).
+  // Returns { insertIndex, distPx, snappedLatLng } if within thresholdPx, else null.
+  function findNearestLegInVicinity(clickLatLng, thresholdPx) {
+    if (waypoints.length < 2) return null;
+    const p = map.latLngToContainerPoint(clickLatLng);
+    let best = null;
+
+    for (let i = 0; i < waypoints.length - 1; i++) {
+      const leg = computeLegGeometry(waypoints[i], waypoints[i + 1]);
+      // Test against every polyline sub-segment (handles both straight RL and curved GC legs!)
+      for (let s = 0; s < leg.coords.length - 1; s++) {
+        const a = map.latLngToContainerPoint(leg.coords[s]);
+        const b = map.latLngToContainerPoint(leg.coords[s + 1]);
+
+        const abx = b.x - a.x;
+        const aby = b.y - a.y;
+        const lenSq = abx * abx + aby * aby;
+
+        let t = 0;
+        if (lenSq > 0) {
+          t = ((p.x - a.x) * abx + (p.y - a.y) * aby) / lenSq;
+          t = Math.max(0, Math.min(1, t));
+        }
+
+        const projX = a.x + t * abx;
+        const projY = a.y + t * aby;
+        const dx = p.x - projX;
+        const dy = p.y - projY;
+        const distPx = Math.sqrt(dx * dx + dy * dy);
+
+        // Ignore clicks right on top of existing endpoints (< 12px) so dragging nodes isn't hijacked
+        const distToStart = Math.hypot(p.x - map.latLngToContainerPoint([waypoints[i].lat, waypoints[i].lng]).x,
+                                       p.y - map.latLngToContainerPoint([waypoints[i].lat, waypoints[i].lng]).y);
+        const distToEnd = Math.hypot(p.x - map.latLngToContainerPoint([waypoints[i + 1].lat, waypoints[i + 1].lng]).x,
+                                     p.y - map.latLngToContainerPoint([waypoints[i + 1].lat, waypoints[i + 1].lng]).y);
+
+        if (distPx <= thresholdPx && distToStart > 12 && distToEnd > 12) {
+          if (!best || distPx < best.distPx) {
+            best = {
+              insertIndex: i + 1,
+              distPx: distPx,
+              snappedLatLng: map.containerPointToLatLng([projX, projY])
+            };
           }
         }
       }
-      document.getElementById("legMode").value = "GC";
-      renderRoute();
-      setStatus("2-Opt stop ordering & Great Circle legs applied.");
-    });
+    }
+    return best;
+  }
 
-    // 10. GeoJSON Hazard / Traffic Overlay Loader
-    const geojsonDrop = document.getElementById("geojsonDrop");
-    const geojsonInput = document.getElementById("geojsonInput");
-    geojsonDrop.addEventListener("click", () => geojsonInput.click());
-    geojsonInput.addEventListener("change", (e) => {
-      const file = e.target.files[0];
-      if (!file) return;
-      const reader = new FileReader();
-      reader.onload = (evt) => {
-        try {
-          const data = JSON.parse(evt.target.result);
-          if (hazardGeoJsonLayer) map.removeLayer(hazardGeoJsonLayer);
-          hazardGeoJsonLayer = L.geoJSON(data, {
-            style: { color: "#ef4444", weight: 2, fillOpacity: 0.25 }
-          }).addTo(map);
-          map.fitBounds(hazardGeoJsonLayer.getBounds());
-          setStatus(`Loaded GeoJSON overlay: ${file.name}`);
-        } catch (err) {
-          setStatus("Invalid GeoJSON file.");
-        }
-      };
-      reader.readAsText(file);
-    });
+  // Click map: if within 45 pixels of an existing leg between two waypoints, INSERT there!
+  // Otherwise, append at the end of the route.
+  map.on('click', function(e) {
+    if (activeDragIndex !== null) return;
+    saveSnapshot();
+    hoverPreviewLayer.clearLayers();
 
-    // 11. Export (.RTZ / .GPX / .CSV) & Import
-    function downloadFile(filename, content, mime) {
-      const blob = new Blob([content], { type: mime });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement("a");
-      a.href = url;
-      a.download = filename;
-      a.click();
-      URL.revokeObjectURL(url);
+    const defaultMode = document.getElementById('default-mode').value;
+    const defaultXte = parseFloat(document.getElementById('default-xte').value) || 0;
+    const vicinityMatch = findNearestLegInVicinity(e.latlng, 45);
+
+    if (vicinityMatch) {
+      const insertIdx = vicinityMatch.insertIndex;
+      const targetLeg = waypoints[insertIdx];
+      waypoints.splice(insertIdx, 0, {
+        id: String(Date.now()) + Math.random(),
+        name: 'WP' + String(insertIdx + 1).padStart(3, '0'),
+        lat: e.latlng.lat,
+        lng: e.latlng.lng,
+        legType: targetLeg ? targetLeg.legType : defaultMode,
+        xtePort: targetLeg ? targetLeg.xtePort : defaultXte,
+        xteStbd: targetLeg ? targetLeg.xteStbd : defaultXte
+      });
+    } else {
+      waypoints.push({
+        id: String(Date.now()) + Math.random(),
+        name: 'WP' + String(waypoints.length + 1).padStart(3, '0'),
+        lat: e.latlng.lat,
+        lng: e.latlng.lng,
+        legType: defaultMode,
+        xtePort: defaultXte,
+        xteStbd: defaultXte
+      });
     }
 
-    document.getElementById("btnExportCsv").addEventListener("click", () => {
-      const name = document.getElementById("routeName").value || "Voyage_Plan";
-      const rows = ["seq,name,lat,lon", ...waypoints.map((w, i) => `${i + 1},"${w.name || `WP_${i + 1}`}",${w.lat},${w.lng}`)];
-      downloadFile(`${name}.csv`, rows.join("\n"), "text/csv");
-      setStatus(`Exported ${name}.csv`);
-    });
+    renderAll();
+  });
 
-    document.getElementById("btnExportGpx").addEventListener("click", () => {
-      const name = document.getElementById("routeName").value || "Voyage_Plan";
-      const wptsXml = waypoints
-        .map((w, i) => `  <rtept lat="${w.lat}" lon="${w.lng}"><name>${w.name || `WP_${i + 1}`}</name></rtept>`)
-        .join("\n");
-      const gpx = `<?xml version="1.0" encoding="UTF-8"?>\n<gpx version="1.1" creator="OpenSeaMap Route Editor">\n<rte><name>${name}</name>\n${wptsXml}\n</rte>\n</gpx>`;
-      downloadFile(`${name}.gpx`, gpx, "application/gpx+xml");
-      setStatus(`Exported ${name}.gpx`);
-    });
+  // Live visual rubber-band preview when hovering in the vicinity between two waypoints
+  map.on('mousemove', function(e) {
+    if (activeDragIndex !== null) {
+      hoverPreviewLayer.clearLayers();
+      waypoints[activeDragIndex].lat = e.latlng.lat;
+      waypoints[activeDragIndex].lng = e.latlng.lng;
+      renderAll(false);
+      return;
+    }
 
-    document.getElementById("btnExportRtz").addEventListener("click", () => {
-      const name = document.getElementById("routeName").value || "Voyage_Plan";
-      const wptsXml = waypoints
-        .map((w, i) => `    <waypoint id="${i + 1}" name="${w.name || `WP_${i + 1}`}"><position lat="${w.lat}" lon="${w.lng}"/></waypoint>`)
-        .join("\n");
-      const rtz = `<?xml version="1.0" encoding="UTF-8"?>\n<route version="1.0" xmlns="http://www.cirm.org/RTZ/1/0">\n  <routeInfo routeName="${name}"/>\n  <waypoints>\n${wptsXml}\n  </waypoints>\n</route>`;
-      downloadFile(`${name}.rtz`, rtz, "application/xml");
-      setStatus(`Exported ${name}.rtz`);
-    });
+    hoverPreviewLayer.clearLayers();
+    const vicinityMatch = findNearestLegInVicinity(e.latlng, 45);
+    if (vicinityMatch) {
+      const idx = vicinityMatch.insertIndex;
+      const wpPrev = waypoints[idx - 1];
+      const wpNext = waypoints[idx];
 
-    const routeImportInput = document.getElementById("routeImportInput");
-    document.getElementById("btnImportRoute").addEventListener("click", () => routeImportInput.click());
-    routeImportInput.addEventListener("change", (e) => {
-      const file = e.target.files[0];
-      if (!file) return;
-      const reader = new FileReader();
-      reader.onload = (evt) => {
-        const text = evt.target.result;
-        const parsed = [];
-        if (file.name.toLowerCase().endsWith(".csv")) {
-          text.split(/\r?\n/).slice(1).forEach((line) => {
-            const cols = line.split(",");
-            if (cols.length >= 4 && !isNaN(parseFloat(cols[2])) && !isNaN(parseFloat(cols[3]))) {
-              parsed.push({
-                name: cols[1].replace(/"/g, ""),
-                lat: parseFloat(cols[2]),
-                lng: parseFloat(cols[3])
-              });
-            }
+      // Draw dashed preview legs showing exact insertion split before you even click
+      L.polyline([[wpPrev.lat, wpPrev.lng], [e.latlng.lat, e.latlng.lng], [wpNext.lat, wpNext.lng]], {
+        color: '#38bdf8',
+        weight: 2,
+        dashArray: '5, 5',
+        interactive: false
+      }).addTo(hoverPreviewLayer);
+
+      L.circleMarker([e.latlng.lat, e.latlng.lng], {
+        radius: 6,
+        color: '#38bdf8',
+        fillColor: '#ffffff',
+        fillOpacity: 0.9,
+        weight: 2,
+        interactive: false
+      }).addTo(hoverPreviewLayer);
+
+      map.getContainer().style.cursor = 'copy';
+    } else {
+      map.getContainer().style.cursor = '';
+    }
+  });
+
+  map.on('mouseup', function() {
+    if (activeDragIndex === null) return;
+    activeDragIndex = null;
+    map.dragging.enable();
+    map.getContainer().style.cursor = '';
+    renderSidebar();
+  });
+
+  function deleteWaypoint(index) {
+    saveSnapshot();
+    waypoints.splice(index, 1);
+    renderAll();
+  }
+
+  function toggleLegMode(index) {
+    saveSnapshot();
+    waypoints[index].legType = waypoints[index].legType === 'RL' ? 'GC' : 'RL';
+    renderAll();
+  }
+
+  function applyGlobalXTE(val) {
+    const num = parseFloat(val) || 0;
+    saveSnapshot();
+    waypoints.forEach(function(wp) { wp.xtePort = num; wp.xteStbd = num; });
+    renderAll();
+  }
+
+  function clearRoute() {
+    if (waypoints.length === 0) return;
+    saveSnapshot();
+    waypoints = [];
+    renderAll();
+  }
+
+  function computeLegGeometry(wpA, wpB) {
+    const fromPt = turf.point([wpA.lng, wpA.lat]);
+    const toPt = turf.point([wpB.lng, wpB.lat]);
+    const mode = wpB.legType || 'RL';
+
+    let coords = [];
+    let distNM = 0;
+    let initBearing = 0;
+    let finalBearing = 0;
+
+    if (mode === 'RL') {
+      distNM = turf.rhumbDistance(fromPt, toPt, { units: 'nauticalmiles' });
+      initBearing = (turf.rhumbBearing(fromPt, toPt) + 360) % 360;
+      finalBearing = initBearing;
+      coords = [[wpA.lat, wpA.lng], [wpB.lat, wpB.lng]];
+    } else {
+      distNM = turf.distance(fromPt, toPt, { units: 'nauticalmiles' });
+      initBearing = (turf.bearing(fromPt, toPt) + 360) % 360;
+      finalBearing = (turf.bearing(toPt, fromPt) + 180) % 360;
+      const gc = turf.greatCircle(fromPt, toPt, { npoints: 48 });
+      if (gc.geometry.type === 'LineString') {
+        coords = gc.geometry.coordinates.map(function(c) { return [c[1], c[0]]; });
+      } else {
+        coords = [[wpA.lat, wpA.lng], [wpB.lat, wpB.lng]];
+      }
+    }
+
+    const midLatLng = coords[Math.floor(coords.length / 2)];
+    return { mode: mode, coords: coords, distNM: distNM, initBearing: initBearing, finalBearing: finalBearing, midLatLng: midLatLng };
+  }
+
+  function renderAll(updateSidebar) {
+    if (updateSidebar === undefined) updateSidebar = true;
+    xteLayer.clearLayers();
+    routeLayer.clearLayers();
+    labelLayer.clearLayers();
+    handlesLayer.clearLayers();
+
+    let totalDist = 0;
+
+    for (let i = 0; i < waypoints.length - 1; i++) {
+      (function(idx) {
+        const wpA = waypoints[idx];
+        const wpB = waypoints[idx + 1];
+        const leg = computeLegGeometry(wpA, wpB);
+        totalDist += leg.distNM;
+
+        const maxXte = Math.max(wpB.xtePort || 0, wpB.xteStbd || 0);
+        if (maxXte > 0 && leg.distNM > 0.01) {
+          try {
+            const lineGeo = turf.lineString(leg.coords.map(function(c) { return [c[1], c[0]]; }));
+            const corridor = turf.buffer(lineGeo, maxXte, { units: 'nauticalmiles' });
+            L.geoJSON(corridor, {
+              style: { color: '#38bdf8', weight: 1, fillColor: '#38bdf8', fillOpacity: 0.14, interactive: false }
+            }).addTo(xteLayer);
+          } catch (err) {}
+        }
+
+        L.polyline(leg.coords, {
+          color: leg.mode === 'GC' ? '#f97316' : '#ef4444',
+          weight: 3,
+          dashArray: leg.mode === 'GC' ? '6, 4' : null
+        }).addTo(routeLayer);
+
+        const bearingText = leg.mode === 'RL'
+          ? leg.initBearing.toFixed(1) + '&deg;'
+          : leg.initBearing.toFixed(0) + '&deg;&rarr;' + leg.finalBearing.toFixed(0) + '&deg;';
+
+        const badgeIcon = L.divIcon({
+          className: '',
+          html: '<div class="leg-label-icon" title="Click to toggle RL/GC"><b>' + leg.mode + '</b> ' + leg.distNM.toFixed(1) + ' NM | ' + bearingText + '</div>',
+          iconSize: [125, 22],
+          iconAnchor: [62, -8]
+        });
+        const badgeMarker = L.marker(leg.midLatLng, { icon: badgeIcon }).addTo(labelLayer);
+        badgeMarker.on('click', function(e) { L.DomEvent.stopPropagation(e); toggleLegMode(idx + 1); });
+
+        const ghost = L.circleMarker(leg.midLatLng, {
+          radius: 5, color: '#ef4444', fillColor: '#ffffff', fillOpacity: 0.9, weight: 1.5
+        }).addTo(handlesLayer);
+
+        ghost.on('mousedown', function(e) {
+          L.DomEvent.stopPropagation(e);
+          saveSnapshot();
+          const newIdx = idx + 1;
+          waypoints.splice(newIdx, 0, {
+            id: String(Date.now()) + Math.random(),
+            name: 'WP' + String(newIdx + 1).padStart(3, '0'),
+            lat: leg.midLatLng[0],
+            lng: leg.midLatLng[1],
+            legType: wpB.legType,
+            xtePort: wpB.xtePort,
+            xteStbd: wpB.xteStbd
           });
-        } else {
-          const doc = new DOMParser().parseFromString(text, "application/xml");
-          doc.querySelectorAll("rtept, wpt, position").forEach((el, idx) => {
-            const lat = parseFloat(el.getAttribute("lat"));
-            const lon = parseFloat(el.getAttribute("lon"));
-            if (!isNaN(lat) && !isNaN(lon)) {
-              parsed.push({ lat, lng: lon, name: `WP_${idx + 1}` });
-            }
+          activeDragIndex = newIdx;
+          map.dragging.disable();
+          map.getContainer().style.cursor = 'grabbing';
+          renderAll(false);
+        });
+      })(i);
+    }
+
+    waypoints.forEach(function(wp, idx) {
+      const marker = L.circleMarker([wp.lat, wp.lng], {
+        radius: 7,
+        color: '#ffffff',
+        fillColor: idx === 0 ? '#16a34a' : (idx === waypoints.length - 1 ? '#dc2626' : '#2563eb'),
+        fillOpacity: 1,
+        weight: 2
+      }).addTo(handlesLayer);
+
+      marker.bindTooltip(wp.name, { direction: 'top', offset: [0, -6] });
+
+      marker.on('mousedown', function(e) {
+        if (e.originalEvent.button !== 0) return;
+        L.DomEvent.stopPropagation(e);
+        saveSnapshot();
+        activeDragIndex = idx;
+        map.dragging.disable();
+        map.getContainer().style.cursor = 'grabbing';
+      });
+
+      marker.on('contextmenu', function(e) {
+        L.DomEvent.stopPropagation(e);
+        deleteWaypoint(idx);
+      });
+    });
+
+    document.getElementById('stat-wps').textContent = 'Waypoints: ' + waypoints.length;
+    document.getElementById('stat-dist').textContent = 'Total Distance: ' + totalDist.toFixed(2) + ' NM';
+
+    if (updateSidebar) renderSidebar();
+  }
+
+  function renderSidebar() {
+    const list = document.getElementById('wp-list');
+    list.innerHTML = '';
+
+    waypoints.forEach(function(wp, idx) {
+      const card = document.createElement('div');
+      card.className = 'wp-card';
+
+      let legHtml = '';
+      if (idx > 0) {
+        const leg = computeLegGeometry(waypoints[idx - 1], wp);
+        legHtml =
+          '<div class="leg-info">' +
+            '<span>Leg ' + idx + ': <b>' + leg.distNM.toFixed(2) + ' NM</b> (' + leg.initBearing.toFixed(1) + '&deg; T)</span>' +
+            '<span class="leg-badge ' + wp.legType + '" onclick="toggleLegMode(' + idx + ')">' + (wp.legType === 'RL' ? 'Rhumb' : 'Great Circle') + '</span>' +
+          '</div>' +
+          '<div style="display:flex; gap:6px; margin-top:5px; font-size:11px; color:#94a3b8;">' +
+            '<label>XTE Port (NM): <input type="number" step="0.1" min="0" value="' + wp.xtePort + '" style="width:55px;" onchange="updateWpField(' + idx + ', \'xtePort\', parseFloat(this.value)||0)"></label>' +
+            '<label>XTE Stbd (NM): <input type="number" step="0.1" min="0" value="' + wp.xteStbd + '" style="width:55px;" onchange="updateWpField(' + idx + ', \'xteStbd\', parseFloat(this.value)||0)"></label>' +
+          '</div>';
+      }
+
+      card.innerHTML =
+        '<div class="wp-card-top">' +
+          '<input type="text" value="' + wp.name + '" onchange="updateWpField(' + idx + ', \'name\', this.value)" />' +
+          '<button onclick="deleteWaypoint(' + idx + ')" style="color:#fca5a5; padding:2px 6px;">&#10005;</button>' +
+        '</div>' +
+        '<div style="display:flex; gap:6px;">' +
+          '<input type="number" step="0.0001" value="' + wp.lat.toFixed(5) + '" style="width:50%;" onchange="updateWpField(' + idx + ', \'lat\', parseFloat(this.value))" />' +
+          '<input type="number" step="0.0001" value="' + wp.lng.toFixed(5) + '" style="width:50%;" onchange="updateWpField(' + idx + ', \'lng\', parseFloat(this.value))" />' +
+        '</div>' + legHtml;
+      list.appendChild(card);
+    });
+  }
+
+  function updateWpField(idx, field, val) {
+    if (typeof val === 'number' && isNaN(val)) return;
+    saveSnapshot();
+    waypoints[idx][field] = val;
+    renderAll();
+  }
+
+  function downloadFile(content, filename, mime) {
+    const blob = new Blob([content], { type: mime });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    a.click();
+    URL.revokeObjectURL(url);
+  }
+
+  function escXml(s) {
+    return String(s).replace(/[<>&'"]/g, function(c) {
+      return {'<':'&lt;','>':'&gt;','&':'&amp;',"'":'&apos;','"':'&quot;'}[c];
+    });
+  }
+
+  function exportRTZ() {
+    const rName = document.getElementById('route-name').value || 'Route';
+    const wpsXml = waypoints.map(function(wp, idx) {
+      const geoType = wp.legType === 'GC' ? 'Orthodrome' : 'Loxodrome';
+      const legTag = idx > 0
+        ? '\n      <leg portsideXTD="' + (wp.xtePort || 0) + '" starboardXTD="' + (wp.xteStbd || 0) + '" geometryType="' + geoType + '" />'
+        : '';
+      return '    <waypoint id="' + (idx + 1) + '" name="' + escXml(wp.name) + '">\n      <position lat="' + wp.lat.toFixed(6) + '" lon="' + wp.lng.toFixed(6) + '" />' + legTag + '\n    </waypoint>';
+    }).join('\n');
+
+    const rtz = '<?xml version="1.0" encoding="UTF-8"?>\n<route xmlns="http://www.cirm.org/RTZ/1/2" version="1.2">\n  <routeInfo routeName="' + escXml(rName) + '" />\n  <waypoints>\n' + wpsXml + '\n  </waypoints>\n</route>';
+    downloadFile(rtz, rName + '.rtz', 'application/xml');
+  }
+
+  function exportGPX() {
+    const rName = document.getElementById('route-name').value || 'Route';
+    const pts = waypoints.map(function(wp) {
+      return '    <rtept lat="' + wp.lat.toFixed(6) + '" lon="' + wp.lng.toFixed(6) + '"><name>' + escXml(wp.name) + '</name><desc>' + wp.legType + '</desc></rtept>';
+    }).join('\n');
+    const gpx = '<?xml version="1.0" encoding="UTF-8"?>\n<gpx version="1.1" creator="OpenSeaMap Editor" xmlns="http://www.topografix.com/GPX/1/1">\n  <rte><name>' + escXml(rName) + '</name>\n' + pts + '\n  </rte>\n</gpx>';
+    downloadFile(gpx, rName + '.gpx', 'application/gpx+xml');
+  }
+
+  function exportCSV() {
+    const rName = document.getElementById('route-name').value || 'Route';
+    const header = 'Index,Name,Latitude,Longitude,LegType,XTE_Port_NM,XTE_Stbd_NM';
+    const rows = waypoints.map(function(wp, idx) {
+      return (idx + 1) + ',"' + wp.name.replace(/"/g, '""') + '",' + wp.lat.toFixed(6) + ',' + wp.lng.toFixed(6) + ',' + wp.legType + ',' + wp.xtePort + ',' + wp.xteStbd;
+    });
+    downloadFile([header].concat(rows).join('\n'), rName + '.csv', 'text/csv');
+  }
+
+  function handleFileImport(event) {
+    const file = event.target.files[0];
+    if (!file) return;
+    const ext = file.name.split('.').pop().toLowerCase();
+    const reader = new FileReader();
+
+    reader.onload = function(e) {
+      const text = e.target.result;
+      saveSnapshot();
+
+      const defaultMode = document.getElementById('default-mode').value;
+      const defaultXte = parseFloat(document.getElementById('default-xte').value) || 0.5;
+
+      if (ext === 'csv') {
+        const rawLines = text.trim().split(/\r?\n/).filter(function(l) { return l.trim().length > 0; });
+        if (rawLines.length === 0) return;
+
+        const delim = rawLines[0].indexOf(';') !== -1 ? ';' : (rawLines[0].indexOf('\t') !== -1 ? '\t' : ',');
+        const firstCols = rawLines[0].split(delim).map(function(c) { return c.trim().replace(/^"|"$/g, '').toLowerCase(); });
+
+        const hasHeader = isNaN(parseFloat(firstCols[0])) && isNaN(parseFloat(firstCols[1]));
+        let latCol = -1;
+        let lonCol = -1;
+        let nameCol = -1;
+        let typeCol = -1;
+        let portCol = -1;
+        let stbdCol = -1;
+
+        if (hasHeader) {
+          firstCols.forEach(function(h, idx) {
+            if (h === 'lat' || h === 'latitude') latCol = idx;
+            else if (h === 'lon' || h === 'lng' || h === 'long' || h === 'longitude') lonCol = idx;
+            else if (h === 'name' || h === 'waypoint' || h === 'wp') nameCol = idx;
+            else if (h === 'legtype' || h === 'type' || h === 'mode') typeCol = idx;
+            else if (h.indexOf('port') !== -1) portCol = idx;
+            else if (h.indexOf('stbd') !== -1 || h.indexOf('starboard') !== -1) stbdCol = idx;
           });
         }
-        if (parsed.length > 0) {
-          saveHistory();
-          waypoints = parsed;
-          renderRoute();
-          map.fitBounds(L.latLngBounds(waypoints.map((w) => [w.lat, w.lng])).pad(0.2));
-          setStatus(`Imported ${parsed.length} waypoints from ${file.name}`);
-        } else {
-          setStatus("No valid waypoints found in imported file.");
+
+        if (latCol === -1 || lonCol === -1) {
+          if (firstCols.length === 2) {
+            latCol = 0; lonCol = 1;
+          } else if (firstCols.length === 3) {
+            nameCol = 0; latCol = 1; lonCol = 2;
+          } else {
+            nameCol = 1; latCol = 2; lonCol = 3; typeCol = 4; portCol = 5; stbdCol = 6;
+          }
         }
-      };
-      reader.readAsText(file);
-    });
-  </script>
+
+        const dataLines = hasHeader ? rawLines.slice(1) : rawLines;
+        waypoints = dataLines.map(function(line, i) {
+          const cols = line.split(delim).map(function(c) { return c.trim().replace(/^"|"$/g, ''); });
+          const lat = parseFloat(cols[latCol]);
+          const lng = parseFloat(cols[lonCol]);
+          const rawName = nameCol !== -1 && cols[nameCol] ? cols[nameCol] : ('WP' + String(i + 1).padStart(3, '0'));
+          const rawType = typeCol !== -1 && cols[typeCol] ? cols[typeCol].toUpperCase() : defaultMode;
+          return {
+            id: String(Date.now()) + Math.random(),
+            name: rawName,
+            lat: lat,
+            lng: lng,
+            legType: rawType === 'GC' ? 'GC' : 'RL',
+            xtePort: portCol !== -1 && !isNaN(parseFloat(cols[portCol])) ? parseFloat(cols[portCol]) : defaultXte,
+            xteStbd: stbdCol !== -1 && !isNaN(parseFloat(cols[stbdCol])) ? parseFloat(cols[stbdCol]) : defaultXte
+          };
+        }).filter(function(w) { return !isNaN(w.lat) && !isNaN(w.lng); });
+
+        document.getElementById('route-name').value = file.name.replace(/\.[^/.]+$/, '');
+      } else {
+        const xml = new DOMParser().parseFromString(text, 'application/xml');
+        if (ext === 'rtz') {
+          const rInfo = xml.querySelector('routeInfo');
+          if (rInfo && rInfo.getAttribute('routeName')) {
+            document.getElementById('route-name').value = rInfo.getAttribute('routeName');
+          }
+          waypoints = Array.from(xml.querySelectorAll('waypoint')).map(function(node, i) {
+            const pos = node.querySelector('position');
+            const leg = node.querySelector('leg');
+            const geo = leg ? leg.getAttribute('geometryType') : 'Loxodrome';
+            return {
+              id: String(Date.now()) + Math.random(),
+              name: node.getAttribute('name') || ('WP' + String(i + 1).padStart(3, '0')),
+              lat: parseFloat(pos.getAttribute('lat')),
+              lng: parseFloat(pos.getAttribute('lon')),
+              legType: geo === 'Orthodrome' ? 'GC' : 'RL',
+              xtePort: leg ? (parseFloat(leg.getAttribute('portsideXTD')) || 0) : defaultXte,
+              xteStbd: leg ? (parseFloat(leg.getAttribute('starboardXTD')) || 0) : defaultXte
+            };
+          });
+        } else {
+          let nodes = Array.from(xml.querySelectorAll('rtept'));
+          if (!nodes.length) nodes = Array.from(xml.querySelectorAll('trkpt'));
+          if (!nodes.length) nodes = Array.from(xml.querySelectorAll('wpt'));
+          waypoints = nodes.map(function(node, i) {
+            const nameEl = node.querySelector('name');
+            const descEl = node.querySelector('desc');
+            return {
+              id: String(Date.now()) + Math.random(),
+              name: nameEl ? nameEl.textContent : ('WP' + String(i + 1).padStart(3, '0')),
+              lat: parseFloat(node.getAttribute('lat')),
+              lng: parseFloat(node.getAttribute('lon')),
+              legType: (descEl && descEl.textContent === 'GC') ? 'GC' : 'RL',
+              xtePort: defaultXte,
+              xteStbd: defaultXte
+            };
+          });
+        }
+      }
+
+      renderAll();
+      if (waypoints.length > 0) {
+        map.fitBounds(L.latLngBounds(waypoints.map(function(w) { return [w.lat, w.lng]; })), { padding: [50, 50] });
+      }
+      event.target.value = '';
+    };
+    reader.readAsText(file);
+  }
+</script>
 </body>
 </html>
