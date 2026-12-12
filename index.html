@@ -108,16 +108,34 @@
     </div>
 
     <div class="opt-grid">
+      <label style="grid-column: span 2;">Routing Algorithm
+        <select id="opt-algo" onchange="toggleAlgoFields()">
+          <option value="direct">DIRECT (DIviding RECTangles + Speed Profile)</option>
+          <option value="astar">Multi-Resolution A* (Grid Pathfinder)</option>
+        </select>
+      </label>
       <label>Objective
         <select id="opt-objective">
+          <option value="fuel">Lowest Fuel Burn (V&sup3; + Weather)</option>
           <option value="time">Fastest Time (Current-Aware)</option>
-          <option value="fuel">Lowest Fuel Burn</option>
           <option value="distance">Shortest Distance (NM)</option>
           <option value="balanced">Balanced (Time + Traffic/Weather)</option>
         </select>
       </label>
       <label>Service Speed (kn)
-        <input type="number" id="vessel-speed" value="14" min="1" max="45" step="0.5" onchange="renderAll()" />
+        <input type="number" id="vessel-speed" value="14" min="1" max="45" step="0.5" onchange="applyGlobalSpeed(this.value)" />
+      </label>
+      <label id="direct-n-wrap">Intermediate WPs (n)
+        <input type="number" id="direct-n" value="4" min="1" max="8" step="1" title="3n + 1 search dimensions (Lat, Lon, Leg Speeds)" />
+      </label>
+      <label id="direct-eta-wrap">Target ETA (h, 0=Auto)
+        <input type="number" id="direct-eta" value="0" min="0" max="2000" step="1" title="0 = auto-compute from baseline distance / service speed" />
+      </label>
+      <label id="direct-evals-wrap">DIRECT Max Evals
+        <input type="number" id="direct-evals" value="2500" min="200" max="25000" step="250" />
+      </label>
+      <label id="direct-srange-wrap">Speed Var (&plusmn;kn)
+        <input type="number" id="direct-srange" value="4" min="0" max="15" step="0.5" />
       </label>
       <label>Traffic Penalty: <span id="lbl-traffic">0.5</span>
         <input type="range" id="weight-traffic" min="0" max="2" step="0.1" value="0.5" oninput="document.getElementById('lbl-traffic').textContent=this.value" />
@@ -135,7 +153,7 @@
         <input type="file" id="hazard-import" accept=".json,.geojson" style="display:none" onchange="handleHazardGeoJson(event)" />
       </label>
     </div>
-    <div id="opt-status">Ready &bull; Select Port A &amp; Port B or click map to add waypoints.</div>
+    <div id="opt-status">Ready &bull; DIRECT (3n+1 dims) or Multi-Res A* available.</div>
   </div>
 
   <div class="stats-bar">
@@ -181,7 +199,8 @@
     { name: 'Visakhapatnam (IN)', lat: 17.6868, lng: 83.2185 },
     { name: 'Colombo (LK)', lat: 6.9497, lng: 79.8428 },
     { name: 'Singapore', lat: 1.2644, lng: 103.8220 },
-    { name: 'Dubai / Jebel Ali (AE)', lat: 25.0110, lng: 55.0610 }
+    { name: 'Dubai / Jebel Ali (AE)', lat: 25.0110, lng: 55.0610 },
+    { name: 'Rotterdam (NL)', lat: 51.9244, lng: 4.4777 }
   ];
 
   function populatePortSelects() {
@@ -529,9 +548,10 @@
     if (!pA || pA.lat === null || !pB || pB.lat === null) return;
 
     saveSnapshot();
+    const svcSpeed = parseFloat(document.getElementById('vessel-speed').value) || 14;
     waypoints = [
-      { id: String(Date.now()) + '_a', name: pA.name, lat: pA.lat, lng: pA.lng, legType: defaultMode, xtePort: defaultXte, xteStbd: defaultXte },
-      { id: String(Date.now()) + '_b', name: pB.name, lat: pB.lat, lng: pB.lng, legType: defaultMode, xtePort: defaultXte, xteStbd: defaultXte }
+      { id: String(Date.now()) + '_a', name: pA.name, lat: pA.lat, lng: pA.lng, legType: defaultMode, xtePort: defaultXte, xteStbd: defaultXte, speed: svcSpeed },
+      { id: String(Date.now()) + '_b', name: pB.name, lat: pB.lat, lng: pB.lng, legType: defaultMode, xtePort: defaultXte, xteStbd: defaultXte, speed: svcSpeed }
     ];
     renderAll();
     map.fitBounds(L.latLngBounds([[pA.lat, pA.lng], [pB.lat, pB.lng]]), { padding: [60, 60] });
@@ -644,9 +664,49 @@
     });
   }
 
-  // Detailed coastline polygons for India, Sri Lanka & Arabian Peninsula (with coastal clearance)
+  // Multi-region coastline polygons (Europe, Africa, Middle East, South & SE Asia)
   const DEFAULT_LAND_POLYGONS = [
-    // Mainland India & Deccan peninsula (accurate west & east coast vertices)
+    // Western & Southern Europe
+    {
+      type: 'Feature',
+      properties: { kind: 'land', name: 'Western & Southern Europe' },
+      geometry: {
+        type: 'Polygon',
+        coordinates: [[
+          [4.30, 52.10], [2.50, 51.05], [-1.80, 49.65], [-4.50, 48.35], [-9.25, 42.90],
+          [-9.50, 38.75], [-5.60, 36.05], [0.20, 39.50], [3.20, 42.30], [5.40, 43.30],
+          [9.00, 44.40], [12.35, 45.45], [14.00, 40.80], [18.00, 40.10], [23.70, 37.90],
+          [28.90, 41.00], [35.00, 45.00], [35.00, 58.00], [8.50, 57.50], [4.30, 52.10]
+        ]]
+      }
+    },
+    // Great Britain & Ireland
+    {
+      type: 'Feature',
+      properties: { kind: 'land', name: 'UK & Ireland' },
+      geometry: {
+        type: 'Polygon',
+        coordinates: [[
+          [-10.50, 51.50], [-6.00, 50.10], [1.75, 51.25], [1.75, 53.00], [-3.00, 55.00],
+          [-6.20, 58.50], [-10.50, 55.00], [-10.50, 51.50]
+        ]]
+      }
+    },
+    // North & East Africa (leaving Strait of Gibraltar & Suez corridor navigable)
+    {
+      type: 'Feature',
+      properties: { kind: 'land', name: 'Africa North & East' },
+      geometry: {
+        type: 'Polygon',
+        coordinates: [[
+          [-17.50, 14.70], [-13.00, 27.50], [-5.80, 35.80], [10.00, 37.20], [25.00, 31.60],
+          [32.30, 31.25], [32.55, 29.95], [37.00, 22.00], [43.25, 12.60], [51.30, 11.80],
+          [49.00, 5.00], [40.00, -3.50], [35.00, -15.00], [20.00, -15.00], [10.00, 4.00],
+          [-17.50, 14.70]
+        ]]
+      }
+    },
+    // Mainland India & Deccan peninsula
     {
       type: 'Feature',
       properties: { kind: 'land', name: 'India Mainland' },
@@ -689,6 +749,31 @@
           [56.35, 24.80], [58.55, 23.62], [59.82, 22.55], [59.55, 21.50], [58.20, 20.20],
           [57.65, 18.95], [55.30, 17.02], [54.05, 16.95], [52.20, 15.65], [49.15, 14.52],
           [45.05, 12.75], [43.30, 12.65], [43.20, 13.80], [47.00, 22.00], [51.50, 24.30]
+        ]]
+      }
+    },
+    // Malay Peninsula & Mainland SE Asia
+    {
+      type: 'Feature',
+      properties: { kind: 'land', name: 'Malay Peninsula' },
+      geometry: {
+        type: 'Polygon',
+        coordinates: [[
+          [97.50, 16.80], [98.60, 12.00], [99.10, 9.50], [100.35, 5.40], [101.35, 2.95],
+          [103.50, 1.38], [104.20, 1.80], [103.80, 5.30], [102.30, 6.20], [100.50, 13.50],
+          [108.00, 16.00], [108.00, 22.50], [97.50, 22.50], [97.50, 16.80]
+        ]]
+      }
+    },
+    // Sumatra
+    {
+      type: 'Feature',
+      properties: { kind: 'land', name: 'Sumatra' },
+      geometry: {
+        type: 'Polygon',
+        coordinates: [[
+          [95.25, 5.60], [97.50, 3.60], [100.20, 1.50], [104.80, -2.30], [105.85, -5.85],
+          [103.50, -5.00], [99.80, -0.90], [96.20, 2.80], [95.25, 5.60]
         ]]
       }
     }
@@ -767,16 +852,7 @@
       weatherWeight * (base.timeHours * currentStress * 1.5);
   }
 
-  function computeOptimalLegPath(startWp, endWp, options) {
-    const directDist = turf.distance(turf.point([startWp.lng, startWp.lat]), turf.point([endWp.lng, endWp.lat]), { units: 'nauticalmiles' });
-    const gridSize = directDist > 700 ? 44 : 36;
-    const padDeg = Math.max(1.2, Math.min(8.5, (directDist / 100) * 0.65));
-
-    const minLat = Math.min(startWp.lat, endWp.lat) - padDeg;
-    const maxLat = Math.max(startWp.lat, endWp.lat) + padDeg;
-    const minLng = Math.min(startWp.lng, endWp.lng) - padDeg;
-    const maxLng = Math.max(startWp.lng, endWp.lng) + padDeg;
-
+  function solveAStarOnBox(startWp, endWp, minLat, maxLat, minLng, maxLng, gridSize, options) {
     const cellLat = (maxLat - minLat) / gridSize;
     const cellLng = (maxLng - minLng) / gridSize;
 
@@ -849,7 +925,6 @@
         }
         seaChain.reverse();
 
-        // Smooth only across the open-sea waypoints (keeping harbor approach/departure legs intact)
         const smoothedSea = [seaChain[0]];
         let i = 0;
         while (i < seaChain.length - 1) {
@@ -907,7 +982,59 @@
       }
     }
 
-    return [startWp, endWp];
+    return null;
+  }
+
+  function computeOptimalLegPath(startWp, endWp, options) {
+    const directDist = turf.distance(turf.point([startWp.lng, startWp.lat]), turf.point([endWp.lng, endWp.lat]), { units: 'nauticalmiles' });
+
+    // Multi-resolution Tier 1 (regional/long-haul) + Tier 2 (high-res local refinement per sub-leg)
+    if (directDist > 1800) {
+      const coarsePad = 12.0;
+      const coarseMinLat = Math.max(-70, Math.min(startWp.lat, endWp.lat) - coarsePad);
+      const coarseMaxLat = Math.min(70, Math.max(startWp.lat, endWp.lat) + coarsePad);
+      const coarseMinLng = Math.max(-180, Math.min(startWp.lng, endWp.lng) - coarsePad);
+      const coarseMaxLng = Math.min(180, Math.max(startWp.lng, endWp.lng) + coarsePad);
+
+      const coarsePath = solveAStarOnBox(startWp, endWp, coarseMinLat, coarseMaxLat, coarseMinLng, coarseMaxLng, 34, options);
+      if (coarsePath && coarsePath.length >= 2) {
+        const refined = [coarsePath[0]];
+        for (let k = 0; k < coarsePath.length - 1; k++) {
+          const a = coarsePath[k];
+          const b = coarsePath[k + 1];
+          const subPad = 3.5;
+          const fineSub = solveAStarOnBox(
+            a, b,
+            Math.max(-70, Math.min(a.lat, b.lat) - subPad),
+            Math.min(70, Math.max(a.lat, b.lat) + subPad),
+            Math.max(-180, Math.min(a.lng, b.lng) - subPad),
+            Math.min(180, Math.max(a.lng, b.lng) + subPad),
+            24,
+            options
+          );
+          if (fineSub && fineSub.length >= 2) {
+            for (let m = 1; m < fineSub.length; m++) refined.push(fineSub[m]);
+          } else {
+            refined.push(b);
+          }
+        }
+        return refined;
+      }
+    }
+
+    const gridSize = directDist > 700 ? 44 : 36;
+    const padDeg = Math.max(1.2, Math.min(8.5, (directDist / 100) * 0.65));
+
+    const res = solveAStarOnBox(
+      startWp, endWp,
+      Math.max(-70, Math.min(startWp.lat, endWp.lat) - padDeg),
+      Math.min(70, Math.max(startWp.lat, endWp.lat) + padDeg),
+      Math.max(-180, Math.min(startWp.lng, endWp.lng) - padDeg),
+      Math.min(180, Math.max(startWp.lng, endWp.lng) + padDeg),
+      gridSize,
+      options
+    );
+    return res || [startWp, endWp];
   }
 
   function autoSelectLegModes(wps) {
@@ -970,6 +1097,351 @@
     };
   }
 
+
+  function toggleAlgoFields() {
+    const isDirect = document.getElementById('opt-algo').value === 'direct';
+    ['direct-n-wrap', 'direct-eta-wrap', 'direct-evals-wrap', 'direct-srange-wrap'].forEach(function(id) {
+      const el = document.getElementById(id);
+      if (el) el.style.display = isDirect ? 'flex' : 'none';
+    });
+  }
+
+  function applyGlobalSpeed(val) {
+    const num = parseFloat(val) || 14;
+    waypoints.forEach(function(wp) { wp.speed = num; });
+    renderAll();
+  }
+
+  /**
+   * DIRECT (DIviding RECTangles) Weather Routing Algorithm
+   * Based on Jones, Perttunen & Stuckman (1993), Finkel (2003), and
+   * Larsson & Simonsen (2014) "DIRECT Weather Routing" (Chalmers Thesis X-14/300):
+   * - Decision space: N = 3n + 1 dimensions in unit hypercube [0, 1]^N
+   *   (n intermediate waypoint latitudes, n longitudes, and n + 1 leg speeds)
+   * - Trisects potentially optimal hyper-rectangles via Lipschitz lower-bound convex hull
+   * - Evaluates two-stage fuel objective (simpleFuel outside ETA window, complexFuel
+   *   with currents/weather inside ETA window) + exterior penalty g(x) <= 0 for land & ETA.
+   */
+  function runDirectWeatherRouting(portA, portB, opts) {
+    const n = Math.max(1, Math.min(8, parseInt(document.getElementById('direct-n').value, 10) || 4));
+    const maxEvals = Math.max(200, Math.min(25000, parseInt(document.getElementById('direct-evals').value, 10) || 2500));
+    const speedDelta = Math.max(0, parseFloat(document.getElementById('direct-srange').value) || 4);
+    const userTargetEta = parseFloat(document.getElementById('direct-eta').value) || 0;
+
+    // Pre-processing (Section 5.5): compute baseline distance via fast A* / GC to center search corridor & speed bounds
+    const baselinePath = computeOptimalLegPath(portA, portB, Object.assign({}, opts, { objective: 'distance' }));
+    let baseDist = 0;
+    for (let i = 0; i < baselinePath.length - 1; i++) {
+      baseDist += turf.distance(
+        turf.point([baselinePath[i].lng, baselinePath[i].lat]),
+        turf.point([baselinePath[i + 1].lng, baselinePath[i + 1].lat]),
+        { units: 'nauticalmiles' }
+      );
+    }
+
+    const vAvg = opts.vesselSpeed;
+    const vMin = Math.max(4.0, vAvg - speedDelta);
+    const vMax = Math.min(40.0, vAvg + speedDelta);
+    const targetEta = userTargetEta > 0 ? userTargetEta : (baseDist / Math.max(1, vAvg));
+    const offTime = Math.max(1.5, targetEta * 0.03);
+
+    const baseLine = turf.lineString(baselinePath.map(function(p) { return [p.lng, p.lat]; }));
+    const corridorHalfDeg = Math.max(2.5, Math.min(18.0, (baseDist / 100) * 0.42));
+
+    const bounds = [];
+    const anchorPts = [];
+    for (let k = 1; k <= n; k++) {
+      const frac = k / (n + 1);
+      let pt;
+      try {
+        pt = turf.along(baseLine, baseDist * frac, { units: 'nauticalmiles' }).geometry.coordinates;
+      } catch (e) {
+        pt = [
+          portA.lng + (portB.lng - portA.lng) * frac,
+          portA.lat + (portB.lat - portA.lat) * frac
+        ];
+      }
+      anchorPts.push({ lng: pt[0], lat: pt[1] });
+    }
+
+    // Dimensions 0 .. n-1: intermediate waypoint latitudes
+    for (let k = 0; k < n; k++) {
+      bounds.push([
+        Math.max(-72, anchorPts[k].lat - corridorHalfDeg),
+        Math.min(72, anchorPts[k].lat + corridorHalfDeg)
+      ]);
+    }
+    // Dimensions n .. 2n-1: intermediate waypoint longitudes (chronological partition, Section 5.2)
+    const stepSpan = Math.max(1.5, Math.abs(portB.lng - portA.lng) / (n + 1));
+    for (let k = 0; k < n; k++) {
+      const lngHalf = Math.max(corridorHalfDeg * 0.65, stepSpan * 0.65);
+      bounds.push([
+        Math.max(-180, anchorPts[k].lng - lngHalf),
+        Math.min(180, anchorPts[k].lng + lngHalf)
+      ]);
+    }
+    // Dimensions 2n .. 3n: entrance speeds for the n + 1 legs
+    for (let k = 0; k <= n; k++) {
+      bounds.push([vMin, vMax]);
+    }
+
+    const N = 3 * n + 1;
+
+    function decodeVector(uVec) {
+      const pts = [{
+        lat: portA.lat,
+        lng: portA.lng,
+        legType: opts.defaultMode,
+        xtePort: opts.defaultXte,
+        xteStbd: opts.defaultXte,
+        speed: vAvg
+      }];
+      for (let k = 0; k < n; k++) {
+        const lat = bounds[k][0] + uVec[k] * (bounds[k][1] - bounds[k][0]);
+        const lng = bounds[n + k][0] + uVec[n + k] * (bounds[n + k][1] - bounds[n + k][0]);
+        const spd = bounds[2 * n + k][0] + uVec[2 * n + k] * (bounds[2 * n + k][1] - bounds[2 * n + k][0]);
+        pts.push({
+          lat: lat,
+          lng: lng,
+          legType: 'GC',
+          xtePort: opts.defaultXte,
+          xteStbd: opts.defaultXte,
+          speed: spd
+        });
+      }
+      const endSpd = bounds[3 * n][0] + uVec[3 * n] * (bounds[3 * n][1] - bounds[3 * n][0]);
+      pts.push({
+        lat: portB.lat,
+        lng: portB.lng,
+        legType: 'GC',
+        xtePort: opts.defaultXte,
+        xteStbd: opts.defaultXte,
+        speed: endSpd
+      });
+      return pts;
+    }
+
+    let evalCount = 0;
+    let bestFeasible = null;
+    let bestOverall = null;
+
+    function evaluatePoint(uVec) {
+      evalCount++;
+      const route = decodeVector(uVec);
+      let totalDist = 0;
+      let totalTime = 0;
+      let simpleFuel = 0;
+      let landViolations = 0;
+      let trafficViolation = 0;
+
+      const trafficZones = getTrafficPolygons();
+
+      for (let i = 0; i < route.length - 1; i++) {
+        const a = route[i];
+        const b = route[i + 1];
+        const legSpeed = b.speed || vAvg;
+        const dist = turf.distance(turf.point([a.lng, a.lat]), turf.point([b.lng, b.lat]), { units: 'nauticalmiles' });
+        totalDist += dist;
+        totalTime += dist / Math.max(1.0, legSpeed);
+        simpleFuel += Math.pow(legSpeed, 3) * (dist / Math.max(1.0, legSpeed));
+
+        const samples = 10;
+        for (let s = 1; s <= samples; s++) {
+          const t = s / samples;
+          const sLat = a.lat + (b.lat - a.lat) * t;
+          const sLng = a.lng + (b.lng - a.lng) * t;
+          if (isPointInLand(sLat, sLng)) {
+            landViolations += (dist / samples);
+          }
+        }
+
+        if (trafficZones.length > 0 && opts.trafficWeight > 0) {
+          const segLine = turf.lineString([[a.lng, a.lat], [b.lng, b.lat]]);
+          trafficZones.forEach(function(z) {
+            try {
+              if (turf.booleanIntersects(segLine, z)) {
+                trafficViolation += dist * Number((z.properties && z.properties.density) || 0.5);
+              }
+            } catch (e) {}
+          });
+        }
+      }
+
+      const etaDiff = Math.abs(totalTime - targetEta);
+      let fuelCost = simpleFuel;
+      let complexTime = totalTime;
+
+      if (etaDiff <= offTime * 2.5 && landViolations === 0) {
+        let cFuel = 0;
+        let cTime = 0;
+        for (let i = 0; i < route.length - 1; i++) {
+          const a = route[i];
+          const b = route[i + 1];
+          const legSpeed = b.speed || vAvg;
+          const legCost = computeCurrentLegCost(a, b, legSpeed);
+          cTime += legCost.timeHours;
+          if (opts.objective === 'distance') {
+            cFuel += legCost.distNM * 1000;
+          } else if (opts.objective === 'time') {
+            cFuel += legCost.timeHours * 1000;
+          } else {
+            const stress = Math.abs(legSpeed - legCost.groundSpeed) / Math.max(1, legSpeed);
+            cFuel += legCost.fuelIndex * (1 + opts.weatherWeight * 0.4 * stress);
+          }
+        }
+        fuelCost = cFuel;
+        complexTime = cTime;
+      } else if (opts.objective === 'distance') {
+        fuelCost = totalDist * 1000;
+      } else if (opts.objective === 'time') {
+        fuelCost = totalTime * 1000;
+      }
+
+      const finalEtaDiff = Math.abs(complexTime - targetEta);
+      const etaViolation = Math.max(0, finalEtaDiff - (offTime * 0.5));
+
+      const scaleRef = Math.max(1000, Math.pow(vAvg, 3) * targetEta);
+      const muLand = scaleRef * 50.0;
+      const muEta = scaleRef * 2.5;
+      const muTraffic = scaleRef * 0.08 * opts.trafficWeight;
+
+      const penalizedObj = fuelCost +
+        muLand * landViolations +
+        muEta * etaViolation +
+        muTraffic * trafficViolation;
+
+      const isFeasible = (landViolations === 0 && etaViolation <= offTime);
+      if (isFeasible && (!bestFeasible || penalizedObj < bestFeasible.obj)) {
+        bestFeasible = { obj: penalizedObj, route: route, eta: complexTime, dist: totalDist, feasible: true };
+      }
+      if (!bestOverall || penalizedObj < bestOverall.obj) {
+        bestOverall = { obj: penalizedObj, route: route, eta: complexTime, dist: totalDist, feasible: isFeasible };
+      }
+      return penalizedObj;
+    }
+
+    const c1 = Array(N).fill(0.5);
+    const l1 = Array(N).fill(1.0);
+    const f1 = evaluatePoint(c1);
+    const rects = [{ c: c1, l: l1, f: f1 }];
+
+    function rectDiameter(lVec) {
+      let sq = 0;
+      for (let i = 0; i < N; i++) sq += (lVec[i] * 0.5) * (lVec[i] * 0.5);
+      return Math.sqrt(sq);
+    }
+
+    function divideRectangle(rectIdx) {
+      const rect = rects[rectIdx];
+      let maxLen = 0;
+      for (let i = 0; i < N; i++) {
+        if (rect.l[i] > maxLen) maxLen = rect.l[i];
+      }
+      const delta = maxLen / 3.0;
+      const longDims = [];
+      for (let i = 0; i < N; i++) {
+        if (Math.abs(rect.l[i] - maxLen) <= 1e-12) longDims.push(i);
+      }
+
+      const samples = [];
+      for (let idx = 0; idx < longDims.length; idx++) {
+        const dim = longDims[idx];
+        const cPlus = rect.c.slice();
+        const cMinus = rect.c.slice();
+        cPlus[dim] += delta;
+        cMinus[dim] -= delta;
+        const fPlus = evaluatePoint(cPlus);
+        const fMinus = evaluatePoint(cMinus);
+        samples.push({
+          dim: dim,
+          cPlus: cPlus,
+          fPlus: fPlus,
+          cMinus: cMinus,
+          fMinus: fMinus,
+          w: Math.min(fPlus, fMinus)
+        });
+      }
+
+      samples.sort(function(a, b) { return a.w - b.w; });
+
+      const newLen = rect.l.slice();
+      for (let s = 0; s < samples.length; s++) {
+        const item = samples[s];
+        newLen[item.dim] = delta;
+        rects.push({ c: item.cPlus, l: newLen.slice(), f: item.fPlus });
+        rects.push({ c: item.cMinus, l: newLen.slice(), f: item.fMinus });
+      }
+      rect.l = newLen;
+    }
+
+    const eps = 1e-4;
+    while (evalCount < maxEvals) {
+      let fMin = Infinity;
+      for (let i = 0; i < rects.length; i++) {
+        if (rects[i].f < fMin) fMin = rects[i].f;
+      }
+
+      const groups = new Map();
+      for (let i = 0; i < rects.length; i++) {
+        const dKey = rectDiameter(rects[i].l).toFixed(10);
+        const existing = groups.get(dKey);
+        if (!existing || rects[i].f < existing.f) {
+          groups.set(dKey, { idx: i, d: parseFloat(dKey), f: rects[i].f });
+        }
+      }
+
+      const hullCandidates = Array.from(groups.values()).sort(function(a, b) { return a.d - b.d; });
+      const potentiallyOptimal = [];
+
+      for (let j = 0; j < hullCandidates.length; j++) {
+        const cand = hullCandidates[j];
+        let kLow = 0;
+        let kHigh = Infinity;
+
+        for (let i = 0; i < hullCandidates.length; i++) {
+          if (i === j) continue;
+          const other = hullCandidates[i];
+          if (other.d < cand.d) {
+            const slope = (cand.f - other.f) / (cand.d - other.d);
+            if (slope > kLow) kLow = slope;
+          } else if (other.d > cand.d) {
+            const slope = (other.f - cand.f) / (other.d - cand.d);
+            if (slope < kHigh) kHigh = slope;
+          }
+        }
+
+        if (kLow <= kHigh) {
+          const threshold = fMin - eps * Math.abs(fMin);
+          if (cand.d === 0 || (cand.f - kLow * cand.d) <= threshold) {
+            potentiallyOptimal.push(cand.idx);
+          }
+        }
+      }
+
+      if (potentiallyOptimal.length === 0) {
+        let bestIdx = 0;
+        for (let i = 1; i < rects.length; i++) {
+          if (rects[i].f < rects[bestIdx].f) bestIdx = i;
+        }
+        potentiallyOptimal.push(bestIdx);
+      }
+
+      for (let p = 0; p < potentiallyOptimal.length && evalCount < maxEvals; p++) {
+        divideRectangle(potentiallyOptimal[p]);
+      }
+    }
+
+    const chosen = bestFeasible || bestOverall;
+    return {
+      waypoints: chosen ? chosen.route : baselinePath,
+      evals: evalCount,
+      dims: N,
+      feasible: chosen ? chosen.feasible : false,
+      targetEta: targetEta,
+      actualEta: chosen ? chosen.eta : targetEta
+    };
+  }
+
   async function runOptimalRouting() {
     if (waypoints.length < 2) {
       applySelectedPorts();
@@ -979,7 +1451,10 @@
       return;
     }
     const statusEl = document.getElementById('opt-status');
-    statusEl.textContent = 'Sampling ocean currents & running A* optimizer...';
+    const algo = document.getElementById('opt-algo').value;
+    statusEl.textContent = algo === 'direct'
+      ? 'Sampling currents & running DIRECT (DIviding RECTangles)...'
+      : 'Sampling ocean currents & running Multi-Res A* optimizer...';
 
     if (!currentGrid) {
       await fetchCurrentField();
@@ -990,18 +1465,36 @@
     const portA = waypoints[0];
     const portB = waypoints[waypoints.length - 1];
 
-    const optimized = computeOptimalLegPath(portA, portB, opts);
-    const withModes = autoSelectLegModes(optimized);
+    let rawOptimized = [];
+    let summaryMsg = '';
+
+    if (algo === 'direct') {
+      const t0 = performance.now();
+      const res = runDirectWeatherRouting(portA, portB, opts);
+      const elapsedMs = Math.round(performance.now() - t0);
+      rawOptimized = res.waypoints;
+      summaryMsg = 'DIRECT (' + res.dims + 'D, ' + res.evals + ' evals in ' + elapsedMs + 'ms) • ETA ' +
+        res.actualEta.toFixed(1) + 'h / Target ' + res.targetEta.toFixed(1) + 'h' +
+        (res.feasible ? '' : ' [Penalty-adjusted]');
+    } else {
+      rawOptimized = computeOptimalLegPath(portA, portB, opts).map(function(wp) {
+        return Object.assign({}, wp, { speed: opts.vesselSpeed });
+      });
+      summaryMsg = 'A* (' + opts.objective.toUpperCase() + ') into ' + rawOptimized.length + ' WPs (' + (rawOptimized.length - 1) + ' legs).';
+    }
+
+    const withModes = autoSelectLegModes(rawOptimized);
 
     waypoints = withModes.map(function(wp, idx) {
       return {
         id: wp.id || (String(Date.now()) + Math.random()),
-        name: idx === 0 ? portA.name : (idx === withModes.length - 1 ? portB.name : ('OPT' + String(idx).padStart(2, '0'))),
+        name: idx === 0 ? portA.name : (idx === withModes.length - 1 ? portB.name : ('WP' + String(idx).padStart(2, '0'))),
         lat: wp.lat,
         lng: wp.lng,
         legType: wp.legType || opts.defaultMode,
         xtePort: wp.xtePort ?? opts.defaultXte,
-        xteStbd: wp.xteStbd ?? opts.defaultXte
+        xteStbd: wp.xteStbd ?? opts.defaultXte,
+        speed: wp.speed || opts.vesselSpeed
       };
     });
 
@@ -1009,7 +1502,7 @@
     if (waypoints.length > 0) {
       map.fitBounds(L.latLngBounds(waypoints.map(function(w) { return [w.lat, w.lng]; })), { padding: [50, 50] });
     }
-    statusEl.textContent = 'Optimized (' + opts.objective.toUpperCase() + ') into ' + waypoints.length + ' WPs (' + (waypoints.length - 1) + ' legs).';
+    statusEl.textContent = summaryMsg;
   }
 
   function runMultiStopAndLegOpt() {
@@ -1274,7 +1767,8 @@
         const wpA = waypoints[idx];
         const wpB = waypoints[idx + 1];
         const leg = computeLegGeometry(wpA, wpB);
-        const curCost = computeCurrentLegCost(wpA, wpB, vesselSpeed);
+        const legPlanSpeed = wpB.speed || vesselSpeed;
+        const curCost = computeCurrentLegCost(wpA, wpB, legPlanSpeed);
         totalDist += leg.distNM;
         totalHours += curCost.timeHours;
 
@@ -1304,11 +1798,15 @@
           dashArray: leg.mode === 'GC' ? '6, 4' : null
         }).addTo(routeLayer);
 
+        const bearingText = leg.mode === 'RL'
+          ? leg.initBearing.toFixed(1) + '&deg;'
+          : leg.initBearing.toFixed(0) + '&deg;&rarr;' + leg.finalBearing.toFixed(0) + '&deg;';
+
         const badgeIcon = L.divIcon({
           className: '',
-          html: '<div class="leg-label-icon" title="Click to toggle RL/GC"><b>' + leg.mode + '</b></div>',
-          iconSize: [36, 20],
-          iconAnchor: [18, -6]
+          html: '<div class="leg-label-icon" title="Click to toggle RL/GC"><b>' + leg.mode + '</b> ' + leg.distNM.toFixed(1) + ' NM | ' + bearingText + ' | SOG ' + curCost.groundSpeed.toFixed(1) + 'kt</div>',
+          iconSize: [165, 22],
+          iconAnchor: [82, -8]
         });
         const badgeMarker = L.marker(leg.midLatLng, { icon: badgeIcon }).addTo(labelLayer);
         badgeMarker.on('click', function(e) { L.DomEvent.stopPropagation(e); toggleLegMode(idx + 1); });
@@ -1383,7 +1881,8 @@
       let legHtml = '';
       if (idx > 0) {
         const leg = computeLegGeometry(waypoints[idx - 1], wp);
-        const curCost = computeCurrentLegCost(waypoints[idx - 1], wp, vesselSpeed);
+        const legPlanSpeed = wp.speed || vesselSpeed;
+        const curCost = computeCurrentLegCost(waypoints[idx - 1], wp, legPlanSpeed);
         const maxXte = Math.max(wp.xtePort || 0, wp.xteStbd || 0);
         const xteClear = isXteClearOfLand(waypoints[idx - 1], wp, maxXte);
         const warnTag = xteClear ? '' : '<span class="xte-warn">&#9888; XTE Hazard</span>';
@@ -1393,9 +1892,10 @@
             '<span>Leg ' + idx + ': <b>' + leg.distNM.toFixed(1) + ' NM</b> &bull; SOG <b>' + curCost.groundSpeed.toFixed(1) + 'kt</b> (' + curCost.timeHours.toFixed(1) + 'h)</span>' +
             '<span class="leg-badge ' + wp.legType + '" onclick="toggleLegMode(' + idx + ')">' + (wp.legType === 'RL' ? 'Rhumb' : 'GC') + '</span>' +
           '</div>' +
-          '<div style="display:flex; justify-content:space-between; align-items:center; gap:6px; margin-top:5px; font-size:11px; color:#94a3b8;">' +
-            '<label>XTE Port: <input type="number" step="0.1" min="0" value="' + wp.xtePort + '" style="width:52px;" onchange="updateWpField(' + idx + ', \'xtePort\', parseFloat(this.value)||0)"></label>' +
-            '<label>XTE Stbd: <input type="number" step="0.1" min="0" value="' + wp.xteStbd + '" style="width:52px;" onchange="updateWpField(' + idx + ', \'xteStbd\', parseFloat(this.value)||0)"></label>' +
+          '<div style="display:flex; justify-content:space-between; align-items:center; gap:4px; margin-top:5px; font-size:11px; color:#94a3b8; flex-wrap:wrap;">' +
+            '<label>Spd(kn): <input type="number" step="0.5" min="1" max="45" value="' + legPlanSpeed.toFixed(1) + '" style="width:48px;" onchange="updateWpField(' + idx + ', \'speed\', parseFloat(this.value)||vesselSpeed)"></label>' +
+            '<label>XTE P: <input type="number" step="0.1" min="0" value="' + wp.xtePort + '" style="width:46px;" onchange="updateWpField(' + idx + ', \'xtePort\', parseFloat(this.value)||0)"></label>' +
+            '<label>XTE S: <input type="number" step="0.1" min="0" value="' + wp.xteStbd + '" style="width:46px;" onchange="updateWpField(' + idx + ', \'xteStbd\', parseFloat(this.value)||0)"></label>' +
             warnTag +
           '</div>';
       }
