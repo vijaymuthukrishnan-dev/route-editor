@@ -110,6 +110,10 @@
     <div class="opt-grid">
       <label style="grid-column: span 2;">Routing Algorithm
         <select id="opt-algo" onchange="toggleAlgoFields()">
+          <option value="hybrid_vv">Voronoi-Visibility Hybrid (Archipelago &amp; Coastal Skeleton)</option>
+          <option value="lazy_theta">Lazy Theta* (Any-Angle Grid Pathfinder)</option>
+          <option value="isochrone">Modified Isochrone (Time-Stepped Wavefront + Land Bisection)</option>
+          <option value="dp3d">3D Dynamic Programming (Speed &amp; Track Bellman Optimizer)</option>
           <option value="direct">DIRECT (DIviding RECTangles + Speed Profile)</option>
           <option value="astar">Multi-Resolution A* (Grid Pathfinder)</option>
         </select>
@@ -137,6 +141,12 @@
       <label id="direct-srange-wrap">Speed Var (&plusmn;kn)
         <input type="number" id="direct-srange" value="4" min="0" max="15" step="0.5" />
       </label>
+      <label id="clearance-wrap">Coast Clearance (NM)
+        <input type="number" id="coast-clearance" value="3.0" min="0.2" max="30" step="0.5" title="Safety buffer polygon expansion around coastlines (Voronoi-Visibility / Lazy Theta*)" />
+      </label>
+      <label id="draft-wrap">Draft / UKC Safety (m)
+        <input type="number" id="vessel-draft" value="11.5" min="1" max="30" step="0.5" title="Vessel static draft; computes Barrass dynamic squat & fuel burn" />
+      </label>
       <label>Traffic Penalty: <span id="lbl-traffic">0.5</span>
         <input type="range" id="weight-traffic" min="0" max="2" step="0.1" value="0.5" oninput="document.getElementById('lbl-traffic').textContent=this.value" />
       </label>
@@ -160,6 +170,8 @@
     <span id="stat-wps">WPs: 0</span>
     <span id="stat-dist">Dist: 0.00 NM</span>
     <span id="stat-eta">ETA: 0.0 h</span>
+    <span id="stat-fuel">Fuel: 0.0 t</span>
+    <span id="stat-ukc">Squat: 0.00 m</span>
   </div>
 
   <div id="wp-list"></div>
@@ -200,7 +212,10 @@
     { name: 'Colombo (LK)', lat: 6.9497, lng: 79.8428 },
     { name: 'Singapore', lat: 1.2644, lng: 103.8220 },
     { name: 'Dubai / Jebel Ali (AE)', lat: 25.0110, lng: 55.0610 },
-    { name: 'Rotterdam (NL)', lat: 51.9244, lng: 4.4777 }
+    { name: 'Rotterdam (NL)', lat: 51.9244, lng: 4.4777 },
+    { name: 'Port Said / Suez N (EG)', lat: 31.2653, lng: 32.3019 },
+    { name: 'Yokohama (JP)', lat: 35.4437, lng: 139.6380 },
+    { name: 'Los Angeles (US)', lat: 33.7405, lng: -118.2720 }
   ];
 
   function populatePortSelects() {
@@ -223,6 +238,7 @@
     selB.value = '2';
   }
   populatePortSelects();
+  toggleAlgoFields();
 
   const osmBase = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
     attribution: '&copy; OpenStreetMap contributors'
@@ -520,6 +536,7 @@
   ];
 
   const hazardLayer = L.layerGroup().addTo(map);
+  const skeletonLayer = L.layerGroup().addTo(map);
   const isochroneLayer = L.layerGroup().addTo(map);
   const xteLayer = L.layerGroup().addTo(map);
   const routeLayer = L.layerGroup().addTo(map);
@@ -533,7 +550,8 @@
       'OpenSeaMap Seamarks': openSeaMap,
       'Ocean Currents (Windy Streamlines)': windyToggleLayer,
       'AIS Traffic Density': aisDensityLayer,
-      'Traffic & Hazard Polygons': hazardLayer
+      'Traffic & Hazard Polygons': hazardLayer,
+      'Voronoi-Visibility / Search Skeleton': skeletonLayer
     }
   ).addTo(map);
 
@@ -1099,11 +1117,760 @@
 
 
   function toggleAlgoFields() {
-    const isDirect = document.getElementById('opt-algo').value === 'direct';
+    const algo = document.getElementById('opt-algo').value;
+    const isDirect = algo === 'direct';
+    const isDp3d = algo === 'dp3d';
     ['direct-n-wrap', 'direct-eta-wrap', 'direct-evals-wrap', 'direct-srange-wrap'].forEach(function(id) {
       const el = document.getElementById(id);
-      if (el) el.style.display = isDirect ? 'flex' : 'none';
+      if (!el) return;
+      if (id === 'direct-srange-wrap' || id === 'direct-eta-wrap') {
+        el.style.display = (isDirect || isDp3d) ? 'flex' : 'none';
+      } else {
+        el.style.display = isDirect ? 'flex' : 'none';
+      }
     });
+  }
+
+  // =========================================================================
+  // MARITIME PHYSICS, ANTIMERIDIAN & NAVIGATIONAL GEOMETRY HELPERS
+  // =========================================================================
+  function normalizeLng(lng) {
+    return ((((lng + 180) % 360) + 360) % 360) - 180;
+  }
+
+  // Unwrap destination longitude relative to origin so trans-Pacific legs take shortest arc
+  function unwrapLngNear(refLng, targetLng) {
+    let diff = targetLng - refLng;
+    while (diff > 180) diff -= 360;
+    while (diff < -180) diff += 360;
+    return refLng + diff;
+  }
+
+  // Barrass empirical hydrodynamic squat formula (meters)
+  // Open-water regime: squat = Cb * V^2 / 100; confined/coastal: Cb * V^2 / 50
+  function estimateDynamicSquat(speedKnots, draftMeters, isConfined) {
+    const cb = draftMeters > 14 ? 0.82 : (draftMeters > 10 ? 0.72 : 0.62);
+    const divisor = isConfined ? 50.0 : 100.0;
+    return (cb * Math.pow(speedKnots, 2)) / divisor;
+  }
+
+  // Fuel consumption in metric tons/hour (cubic propeller law + weather/current resistance)
+  function estimateFuelTonsPerHour(speedKnots, draftMeters, stressRatio) {
+    const refSpeed = 14.0;
+    const baseDailyTons = 18.0 + (draftMeters * 1.45);
+    const baseHourlyTons = baseDailyTons / 24.0;
+    const speedFactor = Math.pow(Math.max(1, speedKnots) / refSpeed, 3);
+    const weatherAddedResistance = 1.0 + Math.min(0.45, stressRatio * 0.35);
+    return baseHourlyTons * speedFactor * weatherAddedResistance;
+  }
+
+  // Prevent 8-connected diagonal corner-cutting across narrow peninsulas/islands
+  function isGridStepValid(r0, c0, r1, c1, blocked, toPoint) {
+    if (blocked[r1][c1]) return false;
+    if (r0 !== r1 && c0 !== c1) {
+      if (blocked[r0][c1] || blocked[r1][c0]) return false;
+    }
+    return !segmentCrossesLand(toPoint(r0, c0), toPoint(r1, c1));
+  }
+
+  // =========================================================================
+  // 1. LAZY THETA* (Any-Angle Grid Pathfinding with Deferred Line-of-Sight)
+  // =========================================================================
+  function solveLazyThetaStarOnBox(startWp, endWp, minLat, maxLat, minLng, maxLng, gridSize, options) {
+    const cellLat = (maxLat - minLat) / gridSize;
+    const cellLng = (maxLng - minLng) / gridSize;
+    const clearanceNM = parseFloat(document.getElementById('coast-clearance').value) || 0;
+
+    let bufferedLands = allLandPolygons();
+    if (clearanceNM > 0.2) {
+      bufferedLands = bufferedLands.map(function(poly) {
+        try {
+          return turf.buffer(poly, clearanceNM * 0.45, { units: 'nauticalmiles' }) || poly;
+        } catch (e) { return poly; }
+      });
+    }
+
+    function isCellBlocked(lat, lng) {
+      const pt = turf.point([normalizeLng(lng), lat]);
+      return bufferedLands.some(function(f) {
+        try { return turf.booleanPointInPolygon(pt, f); } catch (e) { return false; }
+      });
+    }
+
+    function losClear(a, b) {
+      const line = turf.lineString([[normalizeLng(a.lng), a.lat], [normalizeLng(b.lng), b.lat]]);
+      const hit = bufferedLands.some(function(f) {
+        try { return turf.booleanIntersects(line, f); } catch (e) { return false; }
+      });
+      if (hit) return false;
+      const steps = 10;
+      for (let s = 1; s < steps; s++) {
+        const t = s / steps;
+        if (isCellBlocked(a.lat + (b.lat - a.lat) * t, a.lng + (b.lng - a.lng) * t)) return false;
+      }
+      return true;
+    }
+
+    function toCell(lat, lng) {
+      return {
+        r: Math.max(0, Math.min(gridSize - 1, Math.floor((lat - minLat) / cellLat))),
+        c: Math.max(0, Math.min(gridSize - 1, Math.floor((lng - minLng) / cellLng)))
+      };
+    }
+
+    function toPoint(r, c) {
+      return {
+        lat: minLat + (r + 0.5) * cellLat,
+        lng: minLng + (c + 0.5) * cellLng,
+        legType: options.defaultMode,
+        xtePort: options.defaultXte,
+        xteStbd: options.defaultXte,
+        speed: options.vesselSpeed
+      };
+    }
+
+    const blocked = Array.from({ length: gridSize }, function(_, r) {
+      return Array.from({ length: gridSize }, function(_, c) {
+        const p = toPoint(r, c);
+        return isCellBlocked(p.lat, p.lng);
+      });
+    });
+
+    function nearestSeaCell(wp) {
+      const base = toCell(wp.lat, wp.lng);
+      if (!blocked[base.r][base.c]) return base;
+      let best = base, bestDist = Infinity;
+      for (let r = 0; r < gridSize; r++) {
+        for (let c = 0; c < gridSize; c++) {
+          if (!blocked[r][c]) {
+            const p = toPoint(r, c);
+            const d = Math.hypot(p.lat - wp.lat, p.lng - wp.lng);
+            if (d < bestDist) { bestDist = d; best = { r: r, c: c }; }
+          }
+        }
+      }
+      return best;
+    }
+
+    const start = nearestSeaCell(startWp);
+    const goal = nearestSeaCell(endWp);
+    blocked[start.r][start.c] = false;
+    blocked[goal.r][goal.c] = false;
+
+    const key = function(r, c) { return r + ',' + c; };
+    const startKey = key(start.r, start.c);
+    const goalKey = key(goal.r, goal.c);
+
+    const gScore = new Map([[startKey, 0]]);
+    const parent = new Map([[startKey, startKey]]);
+    const closed = new Set();
+    const open = [{ r: start.r, c: start.c, k: startKey, f: 0 }];
+    const dirs = [[-1,0],[1,0],[0,-1],[0,1],[-1,-1],[-1,1],[1,-1],[1,1]];
+
+    function edgeCostFn(ptA, ptB) {
+      return computePenalizedLegCost(ptA, ptB, options.objective, options.vesselSpeed, options.trafficWeight, options.weatherWeight);
+    }
+
+    function setVertex(sNode) {
+      const pKey = parent.get(sNode.k);
+      if (!pKey || pKey === sNode.k) return;
+      const pParts = pKey.split(',').map(Number);
+      const pPt = toPoint(pParts[0], pParts[1]);
+      const sPt = toPoint(sNode.r, sNode.c);
+
+      if (!losClear(pPt, sPt)) {
+        let bestG = Infinity;
+        let bestParent = null;
+        for (let d = 0; d < dirs.length; d++) {
+          const nr = sNode.r + dirs[d][0];
+          const nc = sNode.c + dirs[d][1];
+          const nk = key(nr, nc);
+          if (closed.has(nk) && isGridStepValid(nr, nc, sNode.r, sNode.c, blocked, toPoint)) {
+            const nPt = toPoint(nr, nc);
+            const c = (gScore.get(nk) ?? Infinity) + edgeCostFn(nPt, sPt);
+            if (c < bestG) {
+              bestG = c;
+              bestParent = nk;
+            }
+          }
+        }
+        if (bestParent) {
+          parent.set(sNode.k, bestParent);
+          gScore.set(sNode.k, bestG);
+        }
+      }
+    }
+
+    while (open.length > 0) {
+      open.sort(function(a, b) { return a.f - b.f; });
+      const s = open.shift();
+      if (closed.has(s.k)) continue;
+
+      setVertex(s);
+      closed.add(s.k);
+
+      if (s.k === goalKey) {
+        const chain = [];
+        let currK = goalKey;
+        const guard = new Set();
+        while (currK && !guard.has(currK)) {
+          guard.add(currK);
+          const parts = currK.split(',').map(Number);
+          chain.push(toPoint(parts[0], parts[1]));
+          const nextK = parent.get(currK);
+          if (nextK === currK) break;
+          currK = nextK;
+        }
+        chain.reverse();
+
+        const full = [startWp];
+        chain.forEach(function(pt) {
+          const dStart = turf.distance(turf.point([normalizeLng(startWp.lng), startWp.lat]), turf.point([normalizeLng(pt.lng), pt.lat]), { units: 'nauticalmiles' });
+          const dEnd = turf.distance(turf.point([normalizeLng(endWp.lng), endWp.lat]), turf.point([normalizeLng(pt.lng), pt.lat]), { units: 'nauticalmiles' });
+          if (dStart > 4 && dEnd > 4) full.push(pt);
+        });
+        full.push(endWp);
+        return full;
+      }
+
+      const sPt = toPoint(s.r, s.c);
+      const pKey = parent.get(s.k) || s.k;
+      const pParts = pKey.split(',').map(Number);
+      const pPt = toPoint(pParts[0], pParts[1]);
+      const gParent = gScore.get(pKey) ?? 0;
+
+      for (let d = 0; d < dirs.length; d++) {
+        const nr = s.r + dirs[d][0];
+        const nc = s.c + dirs[d][1];
+        if (nr < 0 || nr >= gridSize || nc < 0 || nc >= gridSize) continue;
+        const nk = key(nr, nc);
+        if (closed.has(nk)) continue;
+        if (!isGridStepValid(s.r, s.c, nr, nc, blocked, toPoint)) continue;
+
+        const nPt = toPoint(nr, nc);
+        const cPath2 = gParent + edgeCostFn(pPt, nPt);
+        const cPath1 = (gScore.get(s.k) ?? Infinity) + edgeCostFn(sPt, nPt);
+
+        let chosenG = cPath1;
+        let chosenParent = s.k;
+        if (isFinite(cPath2) && cPath2 <= cPath1 * 1.01) {
+          chosenG = cPath2;
+          chosenParent = pKey;
+        }
+
+        if (chosenG < (gScore.get(nk) ?? Infinity)) {
+          gScore.set(nk, chosenG);
+          parent.set(nk, chosenParent);
+          const goalPt = toPoint(goal.r, goal.c);
+          const remDist = turf.distance(turf.point([normalizeLng(nPt.lng), nPt.lat]), turf.point([normalizeLng(goalPt.lng), goalPt.lat]), { units: 'nauticalmiles' });
+          const h = options.objective === 'distance' ? remDist : (remDist / (options.vesselSpeed + 2.5));
+          open.push({ r: nr, c: nc, k: nk, f: chosenG + h });
+        }
+      }
+    }
+    return null;
+  }
+
+  function runLazyThetaStarRouting(portA, portB, opts) {
+    skeletonLayer.clearLayers();
+    const destLng = unwrapLngNear(portA.lng, portB.lng);
+    const endAdj = Object.assign({}, portB, { lng: destLng });
+    const directDist = turf.distance(turf.point([normalizeLng(portA.lng), portA.lat]), turf.point([normalizeLng(portB.lng), portB.lat]), { units: 'nauticalmiles' });
+    const padDeg = Math.max(2.0, Math.min(14.0, (directDist / 100) * 0.75));
+    const gridSize = directDist > 1200 ? 46 : 38;
+
+    const path = solveLazyThetaStarOnBox(
+      portA, endAdj,
+      Math.max(-72, Math.min(portA.lat, endAdj.lat) - padDeg),
+      Math.min(72, Math.max(portA.lat, endAdj.lat) + padDeg),
+      Math.min(portA.lng, endAdj.lng) - padDeg,
+      Math.max(portA.lng, endAdj.lng) + padDeg,
+      gridSize,
+      opts
+    ) || [portA, endAdj];
+
+    return path.map(function(p) {
+      return Object.assign({}, p, { lng: normalizeLng(p.lng) });
+    });
+  }
+
+  // =========================================================================
+  // 2. HYBRID VORONOI-VISIBILITY (VV) SKELETON ROUTER
+  // =========================================================================
+  function runVoronoiVisibilityRouting(portA, portB, opts) {
+    skeletonLayer.clearLayers();
+    const clearanceNM = Math.max(0.5, parseFloat(document.getElementById('coast-clearance').value) || 3.0);
+    const destLng = unwrapLngNear(portA.lng, portB.lng);
+    const endAdj = Object.assign({}, portB, { lng: destLng });
+
+    const directDist = turf.distance(turf.point([normalizeLng(portA.lng), portA.lat]), turf.point([normalizeLng(portB.lng), portB.lat]), { units: 'nauticalmiles' });
+    const pad = Math.max(3.5, Math.min(15.0, (directDist / 100) * 0.85));
+    const bbox = [
+      Math.min(portA.lng, endAdj.lng) - pad,
+      Math.max(-72, Math.min(portA.lat, endAdj.lat) - pad),
+      Math.max(portA.lng, endAdj.lng) + pad,
+      Math.min(72, Math.max(portA.lat, endAdj.lat) + pad)
+    ];
+
+    const expandedLands = allLandPolygons().map(function(poly) {
+      try {
+        return turf.buffer(poly, clearanceNM, { units: 'nauticalmiles' }) || poly;
+      } catch (e) { return poly; }
+    });
+
+    function isSafePoint(lat, lng) {
+      const pt = turf.point([normalizeLng(lng), lat]);
+      return !expandedLands.some(function(f) {
+        try { return turf.booleanPointInPolygon(pt, f); } catch (e) { return false; }
+      });
+    }
+
+    function isSafeEdge(a, b) {
+      const line = turf.lineString([[normalizeLng(a.lng), a.lat], [normalizeLng(b.lng), b.lat]]);
+      const hit = expandedLands.some(function(f) {
+        try { return turf.booleanIntersects(line, f); } catch (e) { return false; }
+      });
+      if (hit) return false;
+      const steps = 14;
+      for (let s = 1; s < steps; s++) {
+        const t = s / steps;
+        if (!isSafePoint(a.lat + (b.lat - a.lat) * t, a.lng + (b.lng - a.lng) * t)) return false;
+      }
+      return true;
+    }
+
+    const seedPoints = [];
+    expandedLands.forEach(function(poly) {
+      try {
+        const coords = turf.coordAll(poly);
+        for (let i = 0; i < coords.length; i += 2) {
+          const c = coords[i];
+          const uLng = unwrapLngNear(portA.lng, c[0]);
+          if (uLng >= bbox[0] && uLng <= bbox[2] && c[1] >= bbox[1] && c[1] <= bbox[3]) {
+            seedPoints.push(turf.point([uLng, c[1]]));
+          }
+        }
+      } catch (e) {}
+    });
+
+    const gridSteps = 6;
+    for (let r = 0; r <= gridSteps; r++) {
+      for (let c = 0; c <= gridSteps; c++) {
+        const sLat = bbox[1] + (bbox[3] - bbox[1]) * (r / gridSteps);
+        const sLng = bbox[0] + (bbox[2] - bbox[0]) * (c / gridSteps);
+        if (isSafePoint(sLat, sLng)) {
+          seedPoints.push(turf.point([sLng, sLat]));
+        }
+      }
+    }
+
+    const voronoiNodes = [
+      { id: 0, lat: portA.lat, lng: portA.lng, speed: opts.vesselSpeed, legType: opts.defaultMode, xtePort: opts.defaultXte, xteStbd: opts.defaultXte },
+      { id: 1, lat: endAdj.lat, lng: endAdj.lng, speed: opts.vesselSpeed, legType: opts.defaultMode, xtePort: opts.defaultXte, xteStbd: opts.defaultXte }
+    ];
+    const nodeMap = new Map();
+    const edges = [];
+
+    function getOrAddNode(lat, lng) {
+      const key = lat.toFixed(3) + ',' + lng.toFixed(3);
+      if (nodeMap.has(key)) return nodeMap.get(key);
+      const id = voronoiNodes.length;
+      voronoiNodes.push({
+        id: id, lat: lat, lng: lng,
+        speed: opts.vesselSpeed, legType: opts.defaultMode,
+        xtePort: opts.defaultXte, xteStbd: opts.defaultXte
+      });
+      nodeMap.set(key, id);
+      return id;
+    }
+
+    if (seedPoints.length >= 4) {
+      try {
+        const fc = turf.featureCollection(seedPoints);
+        const vor = turf.voronoi(fc, { bbox: bbox });
+        if (vor && vor.features) {
+          vor.features.forEach(function(cell) {
+            if (!cell || !cell.geometry) return;
+            const ring = cell.geometry.coordinates[0];
+            if (!ring) return;
+            for (let i = 0; i < ring.length - 1; i++) {
+              const p1 = { lat: ring[i][1], lng: ring[i][0] };
+              const p2 = { lat: ring[i + 1][1], lng: ring[i + 1][0] };
+              if (isSafePoint(p1.lat, p1.lng) && isSafePoint(p2.lat, p2.lng) && isSafeEdge(p1, p2)) {
+                const u = getOrAddNode(p1.lat, p1.lng);
+                const v = getOrAddNode(p2.lat, p2.lng);
+                if (u !== v) {
+                  edges.push([u, v]);
+                  L.polyline([[p1.lat, normalizeLng(p1.lng)], [p2.lat, normalizeLng(p2.lng)]], {
+                    color: '#38bdf8', weight: 1, opacity: 0.25, dashArray: '2, 4', interactive: false
+                  }).addTo(skeletonLayer);
+                }
+              }
+            }
+          });
+        }
+      } catch (e) {}
+    }
+
+    for (let i = 2; i < voronoiNodes.length; i++) {
+      if (isSafeEdge(voronoiNodes[0], voronoiNodes[i])) edges.push([0, i]);
+      if (isSafeEdge(voronoiNodes[1], voronoiNodes[i])) edges.push([1, i]);
+    }
+    if (isSafeEdge(voronoiNodes[0], voronoiNodes[1])) edges.push([0, 1]);
+
+    function dijkstraGraph(nodeList, edgeList) {
+      const adj = Array.from({ length: nodeList.length }, function() { return []; });
+      edgeList.forEach(function(e) {
+        const u = e[0], v = e[1];
+        const c1 = computePenalizedLegCost(nodeList[u], nodeList[v], opts.objective, opts.vesselSpeed, opts.trafficWeight, opts.weatherWeight);
+        const c2 = computePenalizedLegCost(nodeList[v], nodeList[u], opts.objective, opts.vesselSpeed, opts.trafficWeight, opts.weatherWeight);
+        if (isFinite(c1)) adj[u].push({ to: v, cost: c1 });
+        if (isFinite(c2)) adj[v].push({ to: u, cost: c2 });
+      });
+
+      const dist = Array(nodeList.length).fill(Infinity);
+      const prev = Array(nodeList.length).fill(-1);
+      const visited = Array(nodeList.length).fill(false);
+      dist[0] = 0;
+
+      for (let step = 0; step < nodeList.length; step++) {
+        let u = -1;
+        for (let i = 0; i < nodeList.length; i++) {
+          if (!visited[i] && (u === -1 || dist[i] < dist[u])) u = i;
+        }
+        if (u === -1 || dist[u] === Infinity) break;
+        if (u === 1) break;
+        visited[u] = true;
+
+        adj[u].forEach(function(edge) {
+          if (dist[u] + edge.cost < dist[edge.to]) {
+            dist[edge.to] = dist[u] + edge.cost;
+            prev[edge.to] = u;
+          }
+        });
+      }
+
+      if (dist[1] === Infinity) return null;
+      const pathNodes = [];
+      let curr = 1;
+      while (curr !== -1) {
+        pathNodes.push(nodeList[curr]);
+        curr = prev[curr];
+      }
+      return pathNodes.reverse();
+    }
+
+    let baselineWps = dijkstraGraph(voronoiNodes, edges);
+    if (!baselineWps || baselineWps.length < 2) {
+      return runLazyThetaStarRouting(portA, portB, opts);
+    }
+
+    const m = baselineWps.length;
+    const vvEdges = [];
+    for (let i = 0; i < m; i++) {
+      for (let j = i + 1; j < m; j++) {
+        if (isSafeEdge(baselineWps[i], baselineWps[j])) {
+          vvEdges.push([i, j]);
+          if (j > i + 1) {
+            L.polyline([[baselineWps[i].lat, normalizeLng(baselineWps[i].lng)], [baselineWps[j].lat, normalizeLng(baselineWps[j].lng)]], {
+              color: '#a855f7', weight: 1.2, opacity: 0.45, dashArray: '4, 3', interactive: false
+            }).addTo(skeletonLayer);
+          }
+        }
+      }
+    }
+
+    const vvFinal = dijkstraGraph(baselineWps, vvEdges) || baselineWps;
+    return vvFinal.map(function(p) {
+      return Object.assign({}, p, { lng: normalizeLng(p.lng) });
+    });
+  }
+
+  // =========================================================================
+  // 3. MODIFIED ISOCHRONE METHOD (Time-Stepped Wavefront + Land Bisection)
+  // =========================================================================
+  function runModifiedIsochroneRouting(portA, portB, opts) {
+    skeletonLayer.clearLayers();
+    const destLng = unwrapLngNear(portA.lng, portB.lng);
+    const endAdj = Object.assign({}, portB, { lng: destLng });
+    const startPt = turf.point([normalizeLng(portA.lng), portA.lat]);
+    const goalPt = turf.point([normalizeLng(endAdj.lng), endAdj.lat]);
+
+    const totalDirectNM = turf.distance(startPt, goalPt, { units: 'nauticalmiles' });
+    const stepHours = Math.max(1.5, Math.min(8.0, (totalDirectNM / Math.max(5, opts.vesselSpeed)) / 18));
+    const maxSteps = 45;
+    const numSectors = 36;
+
+    let frontier = [{
+      lat: portA.lat,
+      lng: portA.lng,
+      time: 0,
+      cost: 0,
+      parent: null
+    }];
+
+    let bestArrival = null;
+
+    for (let step = 0; step < maxSteps; step++) {
+      const sectorBuckets = new Map();
+
+      frontier.forEach(function(node) {
+        const nodePt = turf.point([normalizeLng(node.lng), node.lat]);
+        const remNM = turf.distance(nodePt, goalPt, { units: 'nauticalmiles' });
+
+        const maxReachNM = (opts.vesselSpeed + 2.5) * stepHours * 1.15;
+        if (remNM <= maxReachNM && !segmentCrossesLand(node, endAdj)) {
+          const finalLeg = computeCurrentLegCost(node, endAdj, opts.vesselSpeed);
+          const totalArrTime = node.time + finalLeg.timeHours;
+          if (!bestArrival || totalArrTime < bestArrival.time) {
+            bestArrival = {
+              lat: endAdj.lat,
+              lng: endAdj.lng,
+              time: totalArrTime,
+              parent: node
+            };
+          }
+        }
+
+        const brgToGoal = turf.bearing(nodePt, goalPt);
+
+        for (let offset = -105; offset <= 105; offset += 15) {
+          const heading = (brgToGoal + offset + 360) % 360;
+          const probe = turf.destination(nodePt, opts.vesselSpeed * stepHours, heading, { units: 'nauticalmiles' });
+          const rawCand = {
+            lat: probe.geometry.coordinates[1],
+            lng: unwrapLngNear(node.lng, probe.geometry.coordinates[0]),
+            legType: 'GC'
+          };
+          const legEval = computeCurrentLegCost(node, rawCand, opts.vesselSpeed);
+          let stepDist = legEval.groundSpeed * stepHours;
+
+          let validCand = null;
+          for (let b = 0; b < 4; b++) {
+            const dest = turf.destination(nodePt, stepDist, heading, { units: 'nauticalmiles' });
+            const cand = {
+              lat: dest.geometry.coordinates[1],
+              lng: unwrapLngNear(node.lng, dest.geometry.coordinates[0]),
+              legType: 'GC'
+            };
+            if (!isPointInLand(cand.lat, cand.lng) && !segmentCrossesLand(node, cand)) {
+              validCand = cand;
+              break;
+            }
+            stepDist *= 0.5;
+          }
+
+          if (!validCand) continue;
+
+          const candPt = turf.point([normalizeLng(validCand.lng), validCand.lat]);
+          const distGoalToCand = turf.distance(goalPt, candPt, { units: 'nauticalmiles' });
+          const brgFromGoal = turf.bearing(goalPt, candPt);
+          const sectorIdx = Math.floor(((brgFromGoal + 180) % 360) / (360 / numSectors));
+
+          const candTime = node.time + (stepDist / Math.max(1.5, legEval.groundSpeed));
+          const score = distGoalToCand + (opts.objective === 'time' ? candTime * 1.5 : 0);
+
+          const existing = sectorBuckets.get(sectorIdx);
+          if (!existing || score < existing.score) {
+            sectorBuckets.set(sectorIdx, {
+              lat: validCand.lat,
+              lng: validCand.lng,
+              time: candTime,
+              score: score,
+              parent: node
+            });
+          }
+        }
+      });
+
+      if (sectorBuckets.size === 0) break;
+      frontier = Array.from(sectorBuckets.values());
+
+      const waveCoords = frontier
+        .sort(function(a, b) {
+          return turf.bearing(goalPt, turf.point([normalizeLng(a.lng), a.lat])) -
+                 turf.bearing(goalPt, turf.point([normalizeLng(b.lng), b.lat]));
+        })
+        .map(function(pt) { return [pt.lat, normalizeLng(pt.lng)]; });
+
+      if (waveCoords.length >= 2) {
+        L.polyline(waveCoords, {
+          color: '#06b6d4', weight: 1, opacity: 0.35, dashArray: '2, 3', interactive: false
+        }).addTo(skeletonLayer);
+      }
+
+      if (bestArrival && step > 4) break;
+    }
+
+    if (!bestArrival) {
+      return runLazyThetaStarRouting(portA, portB, opts);
+    }
+
+    const rawChain = [];
+    let curr = bestArrival;
+    while (curr) {
+      rawChain.push({
+        lat: curr.lat,
+        lng: normalizeLng(curr.lng),
+        legType: 'GC',
+        xtePort: opts.defaultXte,
+        xteStbd: opts.defaultXte,
+        speed: opts.vesselSpeed
+      });
+      curr = curr.parent;
+    }
+    rawChain.reverse();
+
+    const smoothed = [rawChain[0]];
+    let i = 0;
+    while (i < rawChain.length - 1) {
+      let farthest = i + 1;
+      for (let j = rawChain.length - 1; j > i + 1; j--) {
+        if (!segmentCrossesLand(rawChain[i], rawChain[j])) {
+          farthest = j;
+          break;
+        }
+      }
+      smoothed.push(rawChain[farthest]);
+      i = farthest;
+    }
+    return smoothed;
+  }
+
+  // =========================================================================
+  // 4. 3D DYNAMIC PROGRAMMING (3DDP: Stage X, Cross-Track Y, Speed/Time Profile)
+  // =========================================================================
+  function run3DDynamicProgramming(portA, portB, opts) {
+    skeletonLayer.clearLayers();
+    const baseline = computeSeaBaselinePath(portA, portB, opts);
+    const baseLineGeo = turf.lineString(baseline.map(function(p) { return [normalizeLng(p.lng), p.lat]; }));
+    const totalBaseDist = turf.length(baseLineGeo, { units: 'nauticalmiles' });
+
+    const numStages = Math.max(5, Math.min(12, Math.ceil(totalBaseDist / 140)));
+    const latOffsets = [-2.5, -1.5, -0.75, 0, 0.75, 1.5, 2.5];
+    const speedDelta = Math.max(1.0, parseFloat(document.getElementById('direct-srange').value) || 3.0);
+    const vBase = opts.vesselSpeed;
+    const speedStates = [
+      Math.max(5, vBase - speedDelta),
+      Math.max(5, vBase - speedDelta * 0.5),
+      vBase,
+      Math.min(35, vBase + speedDelta * 0.5),
+      Math.min(35, vBase + speedDelta)
+    ];
+
+    const userTargetEta = parseFloat(document.getElementById('direct-eta').value) || 0;
+    const targetEta = userTargetEta > 0 ? userTargetEta : (totalBaseDist / Math.max(1, vBase));
+
+    const stages = [];
+    stages.push([{ lat: portA.lat, lng: portA.lng }]);
+
+    for (let s = 1; s < numStages; s++) {
+      const frac = s / numStages;
+      const centerPt = turf.along(baseLineGeo, totalBaseDist * frac, { units: 'nauticalmiles' }).geometry.coordinates;
+      const prevPt = turf.along(baseLineGeo, Math.max(0, totalBaseDist * (frac - 0.03)), { units: 'nauticalmiles' }).geometry.coordinates;
+      const nextPt = turf.along(baseLineGeo, Math.min(totalBaseDist, totalBaseDist * (frac + 0.03)), { units: 'nauticalmiles' }).geometry.coordinates;
+      const tangentBrg = turf.bearing(turf.point(prevPt), turf.point(nextPt));
+      const normalBrg = (tangentBrg + 90) % 360;
+
+      const stageNodes = [];
+      latOffsets.forEach(function(offDeg) {
+        const offsetNM = offDeg * 45.0;
+        const shifted = turf.destination(turf.point(centerPt), Math.abs(offsetNM), offsetNM >= 0 ? normalBrg : (normalBrg + 180) % 360, { units: 'nauticalmiles' });
+        const sLat = shifted.geometry.coordinates[1];
+        const sLng = shifted.geometry.coordinates[0];
+        if (!isPointInLand(sLat, sLng)) {
+          stageNodes.push({ lat: sLat, lng: sLng });
+          L.circleMarker([sLat, sLng], {
+            radius: 2.5, color: '#38bdf8', fillOpacity: 0.5, weight: 0, interactive: false
+          }).addTo(skeletonLayer);
+        }
+      });
+      if (stageNodes.length === 0) stageNodes.push({ lat: centerPt[1], lng: centerPt[0] });
+      stages.push(stageNodes);
+    }
+    stages.push([{ lat: portB.lat, lng: portB.lng }]);
+
+    const dp = stages.map(function(nodes) {
+      return nodes.map(function() {
+        return speedStates.map(function() {
+          return { cost: Infinity, time: 0, prevNode: -1, prevSpeed: -1 };
+        });
+      });
+    });
+
+    speedStates.forEach(function(_, spIdx) {
+      dp[0][0][spIdx] = { cost: 0, time: 0, prevNode: -1, prevSpeed: -1 };
+    });
+
+    for (let s = 0; s < stages.length - 1; s++) {
+      for (let i = 0; i < stages[s].length; i++) {
+        const nodeA = stages[s][i];
+        for (let spA = 0; spA < speedStates.length; spA++) {
+          const currState = dp[s][i][spA];
+          if (!isFinite(currState.cost)) continue;
+
+          for (let j = 0; j < stages[s + 1].length; j++) {
+            const nodeB = stages[s + 1][j];
+            if (segmentCrossesLand(nodeA, nodeB)) continue;
+
+            for (let spB = 0; spB < speedStates.length; spB++) {
+              const legSpeed = speedStates[spB];
+              const legEval = computeCurrentLegCost(nodeA, Object.assign({}, nodeB, { legType: 'GC' }), legSpeed);
+              const stress = Math.abs(legSpeed - legEval.groundSpeed) / Math.max(1, legSpeed);
+
+              let stepCost = legEval.fuelIndex * (1 + opts.weatherWeight * 0.4 * stress);
+              if (opts.objective === 'time') stepCost = legEval.timeHours * 1000;
+              else if (opts.objective === 'distance') stepCost = legEval.distNM * 1000;
+
+              const rpmJumpPenalty = Math.abs(spB - spA) * 15;
+              const newTime = currState.time + legEval.timeHours;
+              const newCost = currState.cost + stepCost + rpmJumpPenalty;
+
+              if (newCost < dp[s + 1][j][spB].cost) {
+                dp[s + 1][j][spB] = { cost: newCost, time: newTime, prevNode: i, prevSpeed: spA };
+              }
+            }
+          }
+        }
+      }
+    }
+
+    const lastStage = stages.length - 1;
+    let bestSp = 0;
+    let bestTerminalScore = Infinity;
+    speedStates.forEach(function(_, spIdx) {
+      const st = dp[lastStage][0][spIdx];
+      if (!isFinite(st.cost)) return;
+      const etaErr = Math.abs(st.time - targetEta);
+      const totalScore = st.cost + (opts.objective === 'fuel' ? etaErr * Math.pow(vBase, 3) * 0.85 : 0);
+      if (totalScore < bestTerminalScore) {
+        bestTerminalScore = totalScore;
+        bestSp = spIdx;
+      }
+    });
+
+    if (!isFinite(dp[lastStage][0][bestSp].cost)) {
+      return baseline;
+    }
+
+    const result = [];
+    let currNode = 0;
+    let currSp = bestSp;
+    for (let s = lastStage; s >= 0; s--) {
+      const pt = stages[s][currNode];
+      const st = dp[s][currNode][currSp];
+      result.push({
+        lat: pt.lat,
+        lng: pt.lng,
+        legType: 'GC',
+        xtePort: opts.defaultXte,
+        xteStbd: opts.defaultXte,
+        speed: speedStates[currSp]
+      });
+      currNode = st.prevNode;
+      currSp = st.prevSpeed;
+    }
+    return result.reverse();
   }
 
   function applyGlobalSpeed(val) {
@@ -1506,8 +2273,25 @@
     let rawOptimized = [];
     let summaryMsg = '';
 
-    if (algo === 'direct') {
-      const t0 = performance.now();
+    const t0 = performance.now();
+    if (algo === 'hybrid_vv') {
+      rawOptimized = runVoronoiVisibilityRouting(portA, portB, opts);
+      const elapsedMs = Math.round(performance.now() - t0);
+      summaryMsg = 'Voronoi-Visibility Hybrid (' + elapsedMs + 'ms) • ' + rawOptimized.length + ' WPs • Margin ' + (document.getElementById('coast-clearance').value || 3) + ' NM.';
+    } else if (algo === 'lazy_theta') {
+      rawOptimized = runLazyThetaStarRouting(portA, portB, opts);
+      const elapsedMs = Math.round(performance.now() - t0);
+      summaryMsg = 'Lazy Theta* Any-Angle (' + elapsedMs + 'ms) • ' + rawOptimized.length + ' WPs (' + (rawOptimized.length - 1) + ' legs).';
+    } else if (algo === 'isochrone') {
+      rawOptimized = runModifiedIsochroneRouting(portA, portB, opts);
+      const elapsedMs = Math.round(performance.now() - t0);
+      summaryMsg = 'Modified Isochrone Wavefront (' + elapsedMs + 'ms) • ' + rawOptimized.length + ' WPs.';
+    } else if (algo === 'dp3d') {
+      rawOptimized = run3DDynamicProgramming(portA, portB, opts);
+      const elapsedMs = Math.round(performance.now() - t0);
+      summaryMsg = '3D Dynamic Programming (' + elapsedMs + 'ms) • Co-optimized track & speed profile.';
+    } else if (algo === 'direct') {
+      skeletonLayer.clearLayers();
       const res = runDirectWeatherRouting(portA, portB, opts);
       const elapsedMs = Math.round(performance.now() - t0);
       rawOptimized = res.waypoints;
@@ -1515,6 +2299,7 @@
         res.actualEta.toFixed(1) + 'h / Target ' + res.targetEta.toFixed(1) + 'h' +
         (res.feasible ? '' : ' [Penalty-adjusted]');
     } else {
+      skeletonLayer.clearLayers();
       rawOptimized = computeOptimalLegPath(portA, portB, opts).map(function(wp) {
         return Object.assign({}, wp, { speed: opts.vesselSpeed });
       });
@@ -1784,8 +2569,11 @@
     handlesLayer.clearLayers();
 
     const vesselSpeed = parseFloat(document.getElementById('vessel-speed').value) || 14;
+    const vesselDraft = parseFloat(document.getElementById('vessel-draft').value) || 11.5;
     let totalDist = 0;
     let totalHours = 0;
+    let totalFuelTons = 0;
+    let maxSquatMeters = 0;
 
     if (document.getElementById('show-isochrones').checked && waypoints.length > 0) {
       [3, 6, 9, 12].forEach(function(hrs, idx) {
@@ -1807,8 +2595,14 @@
         const leg = computeLegGeometry(wpA, wpB);
         const legPlanSpeed = wpB.speed || vesselSpeed;
         const curCost = computeCurrentLegCost(wpA, wpB, legPlanSpeed);
+        const stress = Math.abs(legPlanSpeed - curCost.groundSpeed) / Math.max(1, legPlanSpeed);
+        const legFuel = estimateFuelTonsPerHour(legPlanSpeed, vesselDraft, stress) * curCost.timeHours;
+        const isCoastal = leg.distNM < 60;
+        const legSquat = estimateDynamicSquat(legPlanSpeed, vesselDraft, isCoastal);
         totalDist += leg.distNM;
         totalHours += curCost.timeHours;
+        totalFuelTons += legFuel;
+        if (legSquat > maxSquatMeters) maxSquatMeters = legSquat;
 
         const maxXte = Math.max(wpB.xtePort || 0, wpB.xteStbd || 0);
         const xteClear = isXteClearOfLand(wpA, wpB, maxXte);
@@ -1899,6 +2693,8 @@
     document.getElementById('stat-wps').textContent = 'WPs: ' + waypoints.length;
     document.getElementById('stat-dist').textContent = 'Dist: ' + totalDist.toFixed(2) + ' NM';
     document.getElementById('stat-eta').textContent = 'ETA: ' + totalHours.toFixed(1) + ' h';
+    document.getElementById('stat-fuel').textContent = 'Fuel: ' + totalFuelTons.toFixed(1) + ' t';
+    document.getElementById('stat-ukc').textContent = 'Squat: ' + maxSquatMeters.toFixed(2) + ' m';
 
     if (updateSidebar) renderSidebar();
   }
