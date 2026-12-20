@@ -3,1029 +3,3090 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>NavOptix PRD 1 — SDD-101: Sign In &amp; Admin/User Access</title>
-  <link rel="preconnect" href="https://fonts.googleapis.com" />
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
-  <script src="https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.min.js"></script>
+  <title>OpenSeaMap ECDIS Route & Waypoint Editor</title>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css" />
+  <script src="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@turf/turf@6/turf.min.js"></script>
   <style>
-    :root {
-      --bg: #0b1120;
-      --surface: #111827;
-      --surface-2: #1a2235;
-      --border: #263148;
-      --text: #e2e8f0;
-      --text-muted: #94a3b8;
-      --accent: #38bdf8;
-      --accent-dim: rgba(56, 189, 248, 0.12);
-      --danger: #f87171;
-      --danger-dim: rgba(248, 113, 113, 0.14);
-      --warn: #fbbf24;
-      --warn-dim: rgba(251, 191, 36, 0.14);
-      --ok: #34d399;
-      --ok-dim: rgba(52, 211, 153, 0.14);
-      --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-      --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: system-ui, -apple-system, sans-serif; }
+    html, body { width: 100%; height: 100%; overflow: hidden; background: #0f172a; color: #f8fafc; }
+    body { display: flex; }
+    #sidebar { width: 410px; height: 100vh; background: #1e293b; border-right: 1px solid #334155; display: flex; flex-direction: column; z-index: 1000; flex-shrink: 0; }
+    .header { padding: 12px 16px; background: #0f172a; border-bottom: 1px solid #334155; }
+    .header h1 { font-size: 16px; font-weight: 700; color: #38bdf8; }
+    .header p { font-size: 11px; color: #94a3b8; margin-top: 2px; line-height: 1.4; }
+    .toolbar { display: flex; flex-wrap: wrap; gap: 6px; padding: 8px 16px; background: #1e293b; border-bottom: 1px solid #334155; }
+    button, select, input[type="number"], input[type="text"], input[type="range"] {
+      background: #334155; color: #f8fafc; border: 1px solid #475569; border-radius: 4px; padding: 5px 8px; font-size: 12px; cursor: pointer;
     }
-
-    * { box-sizing: border-box; }
-    html { scroll-behavior: smooth; }
-    body {
-      margin: 0;
-      font-family: var(--font-sans);
-      background: var(--bg);
-      color: var(--text);
-      line-height: 1.6;
-      display: flex;
-      min-height: 100vh;
+    input[type="range"] { padding: 0; accent-color: #38bdf8; }
+    button:hover { background: #475569; }
+    button.primary { background: #0284c7; border-color: #0369a1; font-weight: 600; }
+    button.primary:hover { background: #0369a1; }
+    button.accent { background: #059669; border-color: #047857; font-weight: 600; }
+    button.accent:hover { background: #047857; }
+    button:disabled { opacity: 0.4; cursor: not-allowed; }
+    .controls-grid { padding: 8px 16px; border-bottom: 1px solid #334155; display: grid; grid-template-columns: 1fr 1fr; gap: 6px 8px; font-size: 11px; }
+    .controls-grid label { display: flex; flex-direction: column; gap: 2px; color: #cbd5e1; }
+    .opt-panel { padding: 8px 16px; background: #162032; border-bottom: 1px solid #334155; display: flex; flex-direction: column; gap: 6px; font-size: 11px; }
+    .opt-title { font-weight: 700; color: #38bdf8; display: flex; justify-content: space-between; align-items: center; }
+    .opt-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 8px; }
+    .opt-grid label { display: flex; flex-direction: column; gap: 2px; color: #cbd5e1; }
+    .opt-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-top: 2px; }
+    .stats-bar { padding: 7px 16px; background: #0f172a; font-size: 11px; display: flex; flex-wrap: wrap; gap: 6px; justify-content: space-between; border-bottom: 1px solid #334155; color: #38bdf8; font-weight: 600; }
+    #opt-status { font-size: 11px; color: #a7f3d0; min-height: 14px; }
+    #wp-list { flex: 1; overflow-y: auto; padding: 8px 16px; display: flex; flex-direction: column; gap: 7px; }
+    .wp-card { background: #0f172a; border: 1px solid #334155; border-radius: 6px; padding: 7px 9px; font-size: 12px; }
+    .wp-card-top { display: flex; justify-content: space-between; align-items: center; margin-bottom: 5px; }
+    .wp-card-top input { width: 145px; font-weight: 600; background: #1e293b; }
+    .leg-info { margin-top: 5px; padding-top: 5px; border-top: 1px dashed #334155; display: flex; justify-content: space-between; align-items: center; color: #94a3b8; font-size: 11px; gap: 4px; }
+    .leg-badge { padding: 2px 6px; border-radius: 3px; font-weight: 700; cursor: pointer; }
+    .leg-badge.RL { background: #065f46; color: #6ee7b7; }
+    .leg-badge.GC { background: #7c2d12; color: #fdba74; }
+    .xte-warn { color: #fca5a5; font-weight: 700; }
+    .io-bar { padding: 8px 16px; background: #0f172a; border-top: 1px solid #334155; display: flex; flex-direction: column; gap: 6px; }
+    .io-row { display: flex; gap: 6px; }
+    .io-row button, .io-row label.file-btn { flex: 1; text-align: center; background: #334155; border: 1px solid #475569; border-radius: 4px; padding: 6px; font-size: 12px; cursor: pointer; }
+    .io-row label.file-btn:hover { background: #475569; }
+    #map-container { position: relative; flex: 1; height: 100vh; width: calc(100vw - 410px); }
+    #map { width: 100%; height: 100%; background: #0b132b; }
+    #windy-canvas { position: absolute; top: 0; left: 0; width: 100%; height: 100%; pointer-events: none; z-index: 450; }
+    .leg-label-icon { background: rgba(15, 23, 42, 0.88); border: 1px solid #475569; color: #f8fafc; padding: 2px 5px; border-radius: 4px; font-size: 11px; white-space: nowrap; text-align: center; }
+    #current-legend {
+      position: absolute; bottom: 26px; right: 12px; z-index: 1000;
+      background: rgba(15, 23, 42, 0.92); border: 1px solid #334155; border-radius: 6px;
+      padding: 6px 10px; font-size: 11px; color: #e2e8f0; display: none;
     }
-
-    /* Sidebar Navigation */
-    nav.sidebar {
-      width: 280px;
-      flex-shrink: 0;
-      background: var(--surface);
-      border-right: 1px solid var(--border);
-      position: sticky;
-      top: 0;
-      height: 100vh;
-      overflow-y: auto;
-      padding: 1.5rem 1.25rem;
-      display: flex;
-      flex-direction: column;
-      gap: 1.25rem;
+    .legend-bar {
+      width: 150px; height: 8px; border-radius: 4px; margin-top: 4px;
+      background: linear-gradient(90deg, #0284c7, #10b981, #facc15, #f97316, #ef4444);
     }
-    .brand {
-      display: flex;
-      align-items: center;
-      gap: 0.75rem;
-      padding-bottom: 1rem;
-      border-bottom: 1px solid var(--border);
-    }
-    .brand-icon {
-      width: 34px;
-      height: 34px;
-      border-radius: 8px;
-      background: var(--accent-dim);
-      border: 1px solid rgba(56, 189, 248, 0.35);
-      display: grid;
-      place-items: center;
-      color: var(--accent);
-      font-weight: 700;
-      font-size: 0.95rem;
-    }
-    .brand-title { font-weight: 700; font-size: 1rem; letter-spacing: -0.01em; }
-    .brand-sub { font-size: 0.75rem; color: var(--text-muted); font-family: var(--font-mono); }
-
-    .nav-group { display: flex; flex-direction: column; gap: 0.25rem; }
-    .nav-label {
-      font-size: 0.7rem;
-      text-transform: uppercase;
-      letter-spacing: 0.08em;
-      color: var(--text-muted);
-      margin-bottom: 0.35rem;
-      padding-left: 0.5rem;
-      font-weight: 600;
-    }
-    nav.sidebar a {
-      color: var(--text-muted);
-      text-decoration: none;
-      font-size: 0.84rem;
-      padding: 0.35rem 0.6rem;
-      border-radius: 6px;
-      transition: all 0.15s ease;
-    }
-    nav.sidebar a:hover {
-      background: var(--surface-2);
-      color: var(--text);
-    }
-
-    /* Main Content */
-    main {
-      flex: 1;
-      max-width: 1060px;
-      margin: 0 auto;
-      padding: 2.5rem 3rem 5rem;
-      min-width: 0;
-    }
-
-    .doc-header {
-      background: linear-gradient(135deg, var(--surface) 0%, #152036 100%);
-      border: 1px solid var(--border);
-      border-radius: 14px;
-      padding: 2rem;
-      margin-bottom: 2rem;
-    }
-    .badge-row {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 0.5rem;
-      margin-bottom: 1rem;
-    }
-    .badge {
-      font-family: var(--font-mono);
-      font-size: 0.74rem;
-      padding: 0.22rem 0.6rem;
-      border-radius: 999px;
-      font-weight: 500;
-      border: 1px solid transparent;
-    }
-    .badge-id { background: var(--accent-dim); color: var(--accent); border-color: rgba(56,189,248,0.3); }
-    .badge-draft { background: var(--warn-dim); color: var(--warn); border-color: rgba(251,191,36,0.3); }
-    .badge-risk { background: var(--danger-dim); color: var(--danger); border-color: rgba(248,113,113,0.3); }
-    .badge-neutral { background: var(--surface-2); color: var(--text-muted); border-color: var(--border); }
-
-    h1 {
-      margin: 0 0 0.5rem;
-      font-size: 1.9rem;
-      letter-spacing: -0.02em;
-      line-height: 1.25;
-    }
-    .header-note {
-      color: var(--text-muted);
-      font-size: 0.9rem;
-      margin: 0.75rem 0 1.25rem;
-    }
-
-    .meta-grid {
-      display: grid;
-      grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
-      gap: 0.75rem;
-      margin-top: 1.25rem;
-      padding-top: 1.25rem;
-      border-top: 1px solid var(--border);
-    }
-    .meta-item { font-size: 0.82rem; }
-    .meta-key { color: var(--text-muted); display: block; font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.05em; }
-    .meta-val { font-family: var(--font-mono); color: var(--text); word-break: break-word; }
-
-    /* Sections */
-    section {
-      margin-bottom: 2.5rem;
-      scroll-margin-top: 1.5rem;
-    }
-    h2 {
-      font-size: 1.35rem;
-      margin: 0 0 1rem;
-      padding-bottom: 0.5rem;
-      border-bottom: 1px solid var(--border);
-      display: flex;
-      align-items: center;
-      gap: 0.5rem;
-    }
-    h2 .sec-num {
-      color: var(--accent);
-      font-family: var(--font-mono);
-      font-size: 1rem;
-    }
-    h3 {
-      font-size: 1.05rem;
-      margin: 1.5rem 0 0.65rem;
-      color: #f1f5f9;
-    }
-    p { margin: 0 0 0.9rem; color: #cbd5e1; }
-
-    .callout {
-      background: var(--surface);
-      border: 1px solid var(--border);
-      border-left: 3px solid var(--accent);
-      border-radius: 8px;
-      padding: 1rem 1.2rem;
-      margin: 1rem 0;
-      font-size: 0.92rem;
-    }
-    .callout.warn { border-left-color: var(--warn); background: rgba(251,191,36,0.06); }
-    .callout.danger { border-left-color: var(--danger); background: rgba(248,113,113,0.06); }
-
-    /* Tables */
-    .table-wrap {
-      overflow-x: auto;
-      border: 1px solid var(--border);
-      border-radius: 10px;
-      margin: 0.85rem 0 1.25rem;
-      background: var(--surface);
-    }
-    table {
-      width: 100%;
-      border-collapse: collapse;
-      font-size: 0.86rem;
-      text-align: left;
-    }
-    thead th {
-      background: var(--surface-2);
-      color: #f8fafc;
-      font-weight: 600;
-      padding: 0.7rem 0.85rem;
-      border-bottom: 1px solid var(--border);
-      white-space: nowrap;
-    }
-    tbody td {
-      padding: 0.68rem 0.85rem;
-      border-bottom: 1px solid var(--border);
-      vertical-align: top;
-      color: #cbd5e1;
-    }
-    tbody tr:last-child td { border-bottom: none; }
-    tbody tr:hover td { background: rgba(255,255,255,0.02); }
-
-    code {
-      font-family: var(--font-mono);
-      font-size: 0.81em;
-      background: var(--surface-2);
-      padding: 0.14rem 0.36rem;
-      border-radius: 4px;
-      color: #7dd3fc;
-      border: 1px solid rgba(56,189,248,0.18);
-    }
-    .pill {
-      display: inline-block;
-      font-size: 0.72rem;
-      font-family: var(--font-mono);
-      padding: 0.15rem 0.48rem;
-      border-radius: 4px;
-      font-weight: 600;
-    }
-    .pill-must { background: var(--accent-dim); color: var(--accent); }
-    .pill-wont { background: var(--surface-2); color: var(--text-muted); }
-    .pill-high { background: var(--danger-dim); color: var(--danger); }
-    .pill-med { background: var(--warn-dim); color: var(--warn); }
-    .pill-low { background: var(--ok-dim); color: var(--ok); }
-
-    /* Interactive Demo Card (Preview of #analyst-login) */
-    .diagram-card {
-      background: var(--surface);
-      border: 1px solid var(--border);
-      border-radius: 10px;
-      padding: 1.25rem;
-      margin: 1rem 0 1.25rem;
-      overflow-x: auto;
-    }
-
-    /* Acceptance Criteria List */
-    .ac-grid {
-      display: grid;
-      grid-template-columns: repeat(auto-fill, minmax(310px, 1fr));
-      gap: 0.85rem;
-      margin-top: 1rem;
-    }
-    .ac-card {
-      background: var(--surface);
-      border: 1px solid var(--border);
-      border-radius: 8px;
-      padding: 0.9rem 1rem;
-      font-size: 0.85rem;
-    }
-    .ac-card h4 {
-      margin: 0 0 0.45rem;
-      font-family: var(--font-mono);
-      font-size: 0.8rem;
-      color: var(--accent);
-    }
-    .ac-card p { margin: 0 0 0.4rem; font-size: 0.84rem; }
-    .ac-card p:last-child { margin-bottom: 0; }
-
-    /* Interactive Prototype Bar */
-    .proto-box {
-      background: #070b14;
-      border: 1px solid var(--border);
-      border-radius: 12px;
-      padding: 1.5rem;
-      display: flex;
-      flex-wrap: wrap;
-      gap: 1.5rem;
-      align-items: flex-start;
-      margin-top: 1rem;
-    }
-    .login-card-preview {
-      width: min(360px, 100%);
-      background: #111827;
-      border: 1px solid #2b3852;
-      border-radius: 12px;
-      padding: 1.5rem;
-      box-shadow: 0 16px 40px rgba(0,0,0,0.45);
-    }
-    .login-card-preview h4 { margin: 0 0 0.25rem; font-size: 1.25rem; }
-    .login-card-preview .sub { color: var(--text-muted); font-size: 0.85rem; margin-bottom: 1rem; }
-    .login-card-preview label { display: block; font-size: 0.78rem; color: var(--text-muted); margin-bottom: 0.25rem; }
-    .login-card-preview input {
-      width: 100%;
-      background: #0b1120;
-      border: 1px solid var(--border);
-      border-radius: 6px;
-      padding: 0.5rem 0.65rem;
-      color: var(--text);
-      margin-bottom: 0.75rem;
-      font-family: var(--font-sans);
-    }
-    .login-card-preview button {
-      width: 100%;
-      background: var(--accent);
-      color: #0b1120;
-      font-weight: 700;
-      border: none;
-      border-radius: 6px;
-      padding: 0.58rem;
-      cursor: pointer;
-    }
-    .login-msg {
-      margin-top: 0.75rem;
-      font-size: 0.82rem;
-      color: var(--danger);
-      min-height: 1.2rem;
-    }
-    .proto-controls { flex: 1; min-width: 240px; }
-    .proto-controls p { font-size: 0.84rem; color: var(--text-muted); }
-    .state-btns { display: flex; flex-wrap: wrap; gap: 0.45rem; }
-    .state-btns button {
-      background: var(--surface-2);
-      color: var(--text);
-      border: 1px solid var(--border);
-      border-radius: 6px;
-      padding: 0.4rem 0.7rem;
-      font-size: 0.78rem;
-      cursor: pointer;
-    }
-    .state-btns button:hover { border-color: var(--accent); color: var(--accent); }
-
-    ul.clean { padding-left: 1.2rem; color: #cbd5e1; }
-    ul.clean li { margin-bottom: 0.35rem; }
-
-    footer {
-      margin-top: 3rem;
-      padding-top: 1.25rem;
-      border-top: 1px solid var(--border);
-      color: var(--text-muted);
-      font-size: 0.8rem;
-      display: flex;
-      justify-content: space-between;
-      flex-wrap: wrap;
-      gap: 0.5rem;
-    }
-
-    @media (max-width: 860px) {
-      body { flex-direction: column; }
-      nav.sidebar { width: 100%; height: auto; position: static; border-right: none; border-bottom: 1px solid var(--border); }
-      main { padding: 1.5rem 1.2rem 3rem; }
-    }
-    @media print {
-      nav.sidebar, .proto-controls { display: none; }
-      body { background: #fff; color: #000; }
-      main { max-width: 100%; padding: 0; }
-    }
+    .legend-labels { display: flex; justify-content: space-between; font-size: 10px; color: #94a3b8; margin-top: 2px; }
   </style>
 </head>
 <body>
-  <nav class="sidebar" aria-label="Document Navigation">
-    <div class="brand">
-      <div class="brand-icon">NX</div>
-      <div>
-        <div class="brand-title">NavOptix PRD 1</div>
-        <div class="brand-sub">SDD-101 · draft</div>
-      </div>
+
+<div id="sidebar">
+  <div class="header">
+    <h1>OpenSeaMap Route &amp; Waypoint Editor</h1>
+    <p>Click near leg to insert &bull; Click sea to append &bull; Drag node &bull; Right-click to delete</p>
+  </div>
+
+  <div class="toolbar">
+    <button id="btn-undo" onclick="undo()" disabled>&#8617; Undo</button>
+    <button id="btn-redo" onclick="redo()" disabled>&#8618; Redo</button>
+    <button onclick="clearRoute()" style="margin-left:auto; color:#fca5a5;">Clear All</button>
+  </div>
+
+  <div class="controls-grid">
+    <label>Port A (Origin)
+      <select id="port-a" onchange="applySelectedPorts()"></select>
+    </label>
+    <label>Port B (Destination)
+      <select id="port-b" onchange="applySelectedPorts()"></select>
+    </label>
+    <label>Default Leg Mode
+      <select id="default-mode">
+        <option value="RL">Rhumb Line (RL)</option>
+        <option value="GC">Great Circle (GC)</option>
+      </select>
+    </label>
+    <label>Default XTE Corridor (NM)
+      <input type="number" id="default-xte" value="0.5" min="0" max="50" step="0.1" onchange="applyGlobalXTE(this.value)" />
+    </label>
+    <label style="grid-column: span 2;">Route Name
+      <input type="text" id="route-name" value="Voyage_Plan_01" />
+    </label>
+  </div>
+
+  <div class="opt-panel">
+    <div class="opt-title">
+      <span>Smart Voyage Optimizer (A &rarr; B)</span>
+      <label style="display:flex; align-items:center; gap:4px; font-weight:400; color:#cbd5e1; cursor:pointer;">
+        <input type="checkbox" id="show-isochrones" onchange="renderAll(false)" /> Isochrones
+      </label>
     </div>
-    <div class="nav-group">
-      <div class="nav-label">Overview</div>
-      <a href="#sec-1">1. Summary</a>
-      <a href="#sec-2">2. Problem &amp; why now</a>
-      <a href="#sec-3">3. Users &amp; journey</a>
-      <a href="#sec-4">4. Customer wishes</a>
-      <a href="#sec-5">5. UI &amp; UX wishes</a>
-      <a href="#sec-6">6. Scope</a>
+
+    <div class="opt-grid">
+      <label style="grid-column: span 2;">Routing Algorithm
+        <select id="opt-algo" onchange="toggleAlgoFields()">
+          <option value="hybrid_vv">Voronoi-Visibility Hybrid (Archipelago &amp; Coastal Skeleton)</option>
+          <option value="lazy_theta">Lazy Theta* (Any-Angle Grid Pathfinder)</option>
+          <option value="isochrone">Modified Isochrone (Time-Stepped Wavefront + Land Bisection)</option>
+          <option value="dp3d">3D Dynamic Programming (Speed &amp; Track Bellman Optimizer)</option>
+          <option value="direct">DIRECT (DIviding RECTangles + Speed Profile)</option>
+          <option value="astar">Multi-Resolution A* (Grid Pathfinder)</option>
+        </select>
+      </label>
+      <label>Objective
+        <select id="opt-objective">
+          <option value="fuel">Lowest Fuel Burn (V&sup3; + Weather)</option>
+          <option value="time">Fastest Time (Current-Aware)</option>
+          <option value="distance">Shortest Distance (NM)</option>
+          <option value="balanced">Balanced (Time + Traffic/Weather)</option>
+        </select>
+      </label>
+      <label>Service Speed (kn)
+        <input type="number" id="vessel-speed" value="14" min="1" max="45" step="0.5" onchange="applyGlobalSpeed(this.value)" />
+      </label>
+      <label id="direct-n-wrap">Intermediate WPs (n)
+        <input type="number" id="direct-n" value="4" min="1" max="8" step="1" title="3n + 1 search dimensions (Lat, Lon, Leg Speeds)" />
+      </label>
+      <label id="direct-eta-wrap">Target ETA (h, 0=Auto)
+        <input type="number" id="direct-eta" value="0" min="0" max="2000" step="1" title="0 = auto-compute from baseline distance / service speed" />
+      </label>
+      <label id="direct-evals-wrap">DIRECT Max Evals
+        <input type="number" id="direct-evals" value="2500" min="200" max="25000" step="250" />
+      </label>
+      <label id="direct-srange-wrap">Speed Var (&plusmn;kn)
+        <input type="number" id="direct-srange" value="4" min="0" max="15" step="0.5" />
+      </label>
+      <label id="clearance-wrap">Coast Clearance (NM)
+        <input type="number" id="coast-clearance" value="3.0" min="0.2" max="30" step="0.5" title="Safety buffer polygon expansion around coastlines (Voronoi-Visibility / Lazy Theta*)" />
+      </label>
+      <label id="draft-wrap">Draft / UKC Safety (m)
+        <input type="number" id="vessel-draft" value="11.5" min="1" max="30" step="0.5" title="Vessel static draft; computes Barrass dynamic squat & fuel burn" />
+      </label>
+      <label>Traffic Penalty: <span id="lbl-traffic">0.5</span>
+        <input type="range" id="weight-traffic" min="0" max="2" step="0.1" value="0.5" oninput="document.getElementById('lbl-traffic').textContent=this.value" />
+      </label>
+      <label>Weather / Current Penalty: <span id="lbl-weather">0.5</span>
+        <input type="range" id="weight-weather" min="0" max="2" step="0.1" value="0.5" oninput="document.getElementById('lbl-weather').textContent=this.value" />
+      </label>
     </div>
-    <div class="nav-group">
-      <div class="nav-label">Specification</div>
-      <a href="#sec-7">7. Requirements &amp; AC</a>
-      <a href="#sec-8">8. Quality requirements</a>
-      <a href="#sec-9">9. Figures &amp; claims</a>
-      <a href="#sec-10">10. Design</a>
-      <a href="#sec-11">11. Test plan</a>
-      <a href="#sec-12">12. Rollout</a>
+
+    <div class="opt-actions">
+      <button class="accent" onclick="runOptimalRouting()">Optimize A &rarr; B Route</button>
+      <button class="primary" onclick="runMultiStopAndLegOpt()">2-Opt Stops &amp; Auto RL/GC</button>
+      <label class="file-btn" style="grid-column: span 2; background:#1e293b; border-style:dashed;">
+        Load Hazard / Land / Traffic GeoJSON (.json/.geojson)
+        <input type="file" id="hazard-import" accept=".json,.geojson" style="display:none" onchange="handleHazardGeoJson(event)" />
+      </label>
     </div>
-    <div class="nav-group">
-      <div class="nav-label">Governance</div>
-      <a href="#sec-13">13. Risks &amp; open questions</a>
-      <a href="#sec-14">14. Decisions</a>
-      <a href="#sec-15">15. Sign-off</a>
-      <a href="#sec-16">16. As-built record</a>
-      <a href="#sec-17">17. Change history</a>
+    <div id="opt-status">Ready &bull; DIRECT (3n+1 dims) or Multi-Res A* available.</div>
+  </div>
+
+  <div class="stats-bar">
+    <span id="stat-wps">WPs: 0</span>
+    <span id="stat-dist">Dist: 0.00 NM</span>
+    <span id="stat-eta">ETA: 0.0 h</span>
+    <span id="stat-fuel">Fuel: 0.0 t</span>
+    <span id="stat-ukc">Squat: 0.00 m</span>
+  </div>
+
+  <div id="wp-list"></div>
+
+  <div class="io-bar">
+    <div class="io-row">
+      <button class="primary" onclick="exportRTZ()">Export .RTZ</button>
+      <button class="primary" onclick="exportGPX()">Export .GPX</button>
+      <button class="primary" onclick="exportCSV()">Export .CSV</button>
     </div>
-  </nav>
+    <div class="io-row">
+      <label class="file-btn">
+        Import .RTZ / .GPX / .CSV
+        <input type="file" id="file-import" accept=".rtz,.gpx,.csv,.xml" style="display:none" onchange="handleFileImport(event)" />
+      </label>
+    </div>
+  </div>
+</div>
 
-  <main>
-    <header class="doc-header">
-      <div class="badge-row">
-        <span class="badge badge-id">SDD-101</span>
-        <span class="badge badge-draft">status: draft</span>
-        <span class="badge badge-neutral">type: change</span>
-        <span class="badge badge-neutral">tier: full</span>
-        <span class="badge badge-risk">risk: security, ui</span>
-        <span class="badge badge-neutral">physics: false</span>
-      </div>
-      <h1>Sign in, and Admin or User access</h1>
-      <p class="header-note">
-        Founder name of this document: <strong>PRD 1</strong>. Rewritten to <code>TEMPLATE.md</code>.
-        <code>INTERVIEW_GUIDE.md</code> was not in Downloads or in this tree, so the interview the template requires is not complete. Status stays <strong>draft</strong>.
-      </p>
+<div id="map-container">
+  <div id="map"></div>
+  <canvas id="windy-canvas"></canvas>
+  <div id="current-legend">
+    <div id="current-status"><b>Ocean Surface Currents (kt)</b></div>
+    <div class="legend-bar"></div>
+    <div class="legend-labels"><span>0.0</span><span>0.5</span><span>1.0</span><span>1.8</span><span>2.5+</span></div>
+  </div>
+</div>
 
-      <div class="meta-grid">
-        <div class="meta-item"><span class="meta-key">Created / Updated</span><span class="meta-val">2026-12-15 / 2026-12-20</span></div>
-        <div class="meta-item"><span class="meta-key">Approver</span><span class="meta-val">RAMVA</span></div>
-        <div class="meta-item"><span class="meta-key">Code Owner</span><span class="meta-val">n/a - not named</span></div>
-        <div class="meta-item"><span class="meta-key">Physics Signoff</span><span class="meta-val">n/a</span></div>
-        <div class="meta-item"><span class="meta-key">Customer Facing</span><span class="meta-val">true</span></div>
-        <div class="meta-item"><span class="meta-key">Verified Against</span><span class="meta-val">068ba09b</span></div>
-        <div class="meta-item"><span class="meta-key">Flags</span><span class="meta-val">ANALYST_AUTH_ENABLED=0, LOGIN_LOCKOUT_ENABLED=0</span></div>
-        <div class="meta-item"><span class="meta-key">Supersedes</span><span class="meta-val">docs/prd/01-login.md, 02-access.md, PRD-1.md (2026-12-15)</span></div>
-      </div>
-    </header>
+<script>
+  const PORTS = [
+    { name: 'Custom / Map Click', lat: null, lng: null },
+    { name: 'New Mangalore (IN)', lat: 12.9250, lng: 74.8050 },
+    { name: 'Kochi (IN)', lat: 9.9670, lng: 76.2670 },
+    { name: 'Mumbai (IN)', lat: 18.9400, lng: 72.8350 },
+    { name: 'Chennai (IN)', lat: 13.0827, lng: 80.2707 },
+    { name: 'Visakhapatnam (IN)', lat: 17.6868, lng: 83.2185 },
+    { name: 'Colombo (LK)', lat: 6.9497, lng: 79.8428 },
+    { name: 'Singapore', lat: 1.2644, lng: 103.8220 },
+    { name: 'Dubai / Jebel Ali (AE)', lat: 25.0110, lng: 55.0610 },
+    { name: 'Rotterdam (NL)', lat: 51.9244, lng: 4.4777 },
+    { name: 'Port Said / Suez N (EG)', lat: 31.2653, lng: 32.3019 },
+    { name: 'Yokohama (JP)', lat: 35.4437, lng: 139.6380 },
+    { name: 'Los Angeles (US)', lat: 33.7405, lng: -118.2720 }
+  ];
 
-    <section id="sec-1">
-      <h2><span class="sec-num">1.</span> Summary</h2>
-      <p>
-        A person opens NavOptix and, when login is switched on, must sign in before the map is usable.
-        An <strong>Admin</strong> is NavOptix staff: they see every feature and can add a login.
-        A <strong>User</strong> is a ship operator: they see only their own operator's vessels, and they can open a voyage already planned for one of those ships and only read it.
-      </p>
-      <div class="callout">
-        <strong>Files touched:</strong>
-        <code>navoptix_mvp.html</code>,
-        <code>backend/main.py</code>,
-        <code>backend/services/analyst_store.py</code>,
-        <code>backend/security/login_lockout.py</code><br />
-        <strong>Tests:</strong>
-        <code>backend/tests/test_analyst_auth.py</code>,
-        <code>backend/tests/test_login_lockout.py</code>,
-        <code>backend/tests/test_frontend_v4_ops_desk.py</code>
-      </div>
-    </section>
+  function populatePortSelects() {
+    const selA = document.getElementById('port-a');
+    const selB = document.getElementById('port-b');
+    selA.innerHTML = '';
+    selB.innerHTML = '';
+    PORTS.forEach(function(p, idx) {
+      const optA = document.createElement('option');
+      optA.value = String(idx);
+      optA.textContent = p.name;
+      selA.appendChild(optA);
 
-    <section id="sec-2">
-      <h2><span class="sec-num">2.</span> Problem and why now</h2>
-      <p><strong>Problem today:</strong> The sign-in card can say the password is wrong when the password was never checked. The screen calls the two access levels "Full access" and "Client (limited)", not Admin and User. A ship operator cannot open a voyage already planned for their ship. Opening that address sends them back to the map.</p>
-      <p><strong>Evidence:</strong> On 14 December 2026 the sign-in card at the local desk showed "Invalid username or password" while the server was refusing the page before any password check. On 15 December 2026 the request was to specify the login page, then to separate Admin access from User access, with User access usually given to ship operators, and with Admin able to add user credentials. The same day the read-only voyage view was chosen for that User.</p>
-      <p><strong>Cost of not doing it:</strong> A person cannot tell a wrong password from a server that refused the page. A ship operator either has no view of their planned voyage, or would have to be given the staff desk.</p>
-      <p><strong>How we will know it worked:</strong> An Admin can create a User login. That User signs in, sees only their operator's vessels, opens one planned voyage for those vessels, and cannot change the route or create a login. A refused page does not show "Invalid username or password".</p>
-    </section>
+      const optB = document.createElement('option');
+      optB.value = String(idx);
+      optB.textContent = p.name;
+      selB.appendChild(optB);
+    });
+    selA.value = '1';
+    selB.value = '2';
+  }
+  populatePortSelects();
+  toggleAlgoFields();
 
-    <section id="sec-3">
-      <h2><span class="sec-num">3.</span> Users and customer journey</h2>
-      <h3>3.1 Who uses it</h3>
-      <div class="table-wrap">
-        <table>
-          <thead>
-            <tr><th>ID</th><th>Persona</th><th>Role and setting</th><th>What they are trying to get done</th><th>Skill level</th></tr>
-          </thead>
-          <tbody>
-            <tr>
-              <td><code>P-1</code></td>
-              <td><strong>Admin</strong></td>
-              <td>NavOptix staff, at the desk in a browser</td>
-              <td>Sign in, use the whole desk, and add or remove a login</td>
-              <td>Knows the desk. Does not need to know how the session is stored</td>
-            </tr>
-            <tr>
-              <td><code>P-2</code></td>
-              <td><strong>User</strong></td>
-              <td>Ship operator, given a login linked to one client</td>
-              <td>Sign in, see their vessels, and read a voyage already planned for one of those ships</td>
-              <td>Can sign in and read a chart. Must not be asked to plan or edit the voyage</td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
+  const osmBase = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+    attribution: '&copy; OpenStreetMap contributors'
+  });
 
-      <h3>3.2 Journey</h3>
-      <p>Today, for a User, when login is on:</p>
-      <div class="table-wrap">
-        <table>
-          <thead>
-            <tr><th>Step</th><th>User does</th><th>User sees</th><th>User needs or worries about</th><th>System does</th><th>Can go wrong</th></tr>
-          </thead>
-          <tbody>
-            <tr>
-              <td>1</td><td>Opens the desk</td><td>The sign-in card. The map is hidden</td><td>Whether the account works</td><td>Asks the server if login is on, and keeps the card up until the answer is clear</td><td>A failed status call leaves the card up. That is intended</td>
-            </tr>
-            <tr>
-              <td>2</td><td>Types username and password, presses Sign in</td><td>The card, or the map</td><td>A clear reason if sign-in fails</td><td>Checks the password when the page itself was accepted</td><td>A missing page key, or too many attempts, is shown as "Invalid username or password"</td>
-            </tr>
-            <tr>
-              <td>3</td><td>Looks for their ship</td><td>The map and only their operator's vessels</td><td>Seeing another operator's ship</td><td>Loads appointed vessels for that User's client only</td><td>None known for the vessel list</td>
-            </tr>
-            <tr>
-              <td>4</td><td>Tries to open a planned voyage</td><td>The map home. The voyage does not open</td><td>Reading the track and the figures</td><td>Sends a User who opens a voyage address back to <code>#/</code></td><td>The User cannot do the job in section 1</td>
-            </tr>
-            <tr>
-              <td>5</td><td>Presses Log out</td><td>The sign-in card again</td><td>The next person on the same browser must not stay signed in</td><td>Drops the session for this tab</td><td>A second tab does not share the session. Closing the tab drops it</td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
-      <p><strong>Wished journey:</strong> Steps 1–3 and 5 stay. Step 4 becomes: the User opens a voyage already planned for one of their vessels, sees the track and the last computed figures, and cannot change them.</p>
-      <div class="diagram-card">
-        <pre class="mermaid">
-journey
-  title User - read a planned voyage
-  section Before
-    Open the desk and sign in: 3: P-2
-  section During
-    See only own vessels: 4: P-2
-    Open a planned voyage read-only: 2: P-2
-  section After
-    Log out: 4: P-2
-        </pre>
-      </div>
-      <p style="font-size:0.84rem;color:var(--text-muted);">The score of 2 is today's step 4. The wished score is not drawn until that view exists.</p>
-    </section>
+  const cartoDark = L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', {
+    attribution: '&copy; OpenStreetMap, &copy; CARTO'
+  });
 
-    <section id="sec-4">
-      <h2><span class="sec-num">4.</span> Customer wishes</h2>
-      <div class="table-wrap">
-        <table>
-          <thead>
-            <tr><th>ID</th><th>Wish (customer's own words)</th><th>Source and date</th><th>What we understand by it</th><th>Priority</th></tr>
-          </thead>
-          <tbody>
-            <tr>
-              <td><code>CW-1</code></td>
-              <td>"first step will be the login in page"</td>
-              <td>Vijay, 15 December 2026</td>
-              <td>PRD 1 starts with the sign-in page: who sees the card, what a successful sign-in does, and what a failure says</td>
-              <td><span class="pill pill-must">Must</span></td>
-            </tr>
-            <tr>
-              <td><code>CW-2</code></td>
-              <td>"differentiate between admin access and user access, admin access give full feature user access only limited features, usually user access is give to ship operators, admin access should be able to add user credentials"</td>
-              <td>Vijay, 15 December 2026</td>
-              <td>Two levels. Admin has every feature and can add a login. User is a ship operator and has a limited desk</td>
-              <td><span class="pill pill-must">Must</span></td>
-            </tr>
-            <tr>
-              <td><code>CW-3</code></td>
-              <td>"The operator can also open a voyage already planned for their ship, read-only. They still cannot compute, edit the route, or add logins."</td>
-              <td>Choice recorded 15 December 2026, from the options offered for the limited User desk</td>
-              <td>The limited desk includes reading a voyage already planned for that operator's ship. It does not include Compute, route editing, or adding a login</td>
-              <td><span class="pill pill-must">Must</span></td>
-            </tr>
-            <tr>
-              <td><code>CW-4</code></td>
-              <td>Password reset, and any further User screen</td>
-              <td>Not asked</td>
-              <td>Left out of this spec</td>
-              <td><span class="pill pill-wont">Won't (this time)</span></td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
-    </section>
+  const openSeaMap = L.tileLayer('https://tiles.openseamap.org/seamark/{z}/{x}/{y}.png', {
+    attribution: '&copy; OpenSeaMap contributors'
+  });
 
-    <section id="sec-5">
-      <h2><span class="sec-num">5.</span> UI and UX wishes</h2>
-      <div class="table-wrap">
-        <table>
-          <thead>
-            <tr><th>ID</th><th>Wish</th><th>Screen or place</th><th>Priority</th></tr>
-          </thead>
-          <tbody>
-            <tr><td><code>UX-1</code></td><td>The sign-in card is the first lasting view when login is on and this tab has no session</td><td>Sign-in card, <code>#analyst-login</code></td><td><span class="pill pill-must">Must</span></td></tr>
-            <tr><td><code>UX-2</code></td><td>A failed sign-in shows one sentence, and that sentence matches what actually failed</td><td>Message line <code>#al-msg</code></td><td><span class="pill pill-must">Must</span></td></tr>
-            <tr><td><code>UX-3</code></td><td>The screen says Admin and User</td><td>Header, and the USERS access list</td><td><span class="pill pill-must">Must</span></td></tr>
-            <tr><td><code>UX-4</code></td><td>A User can open their planned voyage and cannot edit it</td><td>Voyage view for that ship. Screen not chosen yet (<code>Q-3</code>)</td><td><span class="pill pill-must">Must</span></td></tr>
-          </tbody>
-        </table>
-      </div>
+  const aisDensityLayer = L.tileLayer.wms('https://gmtds.maplarge.com/ogc/wms', {
+    layers: 'ais:density',
+    format: 'image/png',
+    transparent: true,
+    opacity: 0.65,
+    attribution: 'AIS Density &copy; GMTDS'
+  });
 
-      <h3>5.1 Screens and states</h3>
-      <div class="table-wrap">
-        <table>
-          <thead>
-            <tr><th>Screen</th><th>State</th><th>What the user sees</th><th>Exact wording shown</th></tr>
-          </thead>
-          <tbody>
-            <tr>
-              <td>Sign-in card</td><td>empty</td><td>Title, instruction, empty username and password, Sign in. No message</td><td>"NavOptix". "Sign in with your username and password." "Username". "Password". "Sign in"</td>
-            </tr>
-            <tr>
-              <td>Sign-in card</td><td>loading</td><td>Same card, with no separate loading label, while the page asks whether login is on</td><td>No extra sentence</td>
-            </tr>
-            <tr>
-              <td>Sign-in card</td><td>result</td><td>The card hides. The header shows the name and the access level</td><td>Today: <code>username full access</code> or <code>username client</code>. Required: <code>username admin</code> or <code>username user</code></td>
-            </tr>
-            <tr>
-              <td>Sign-in card</td><td>error or refused</td><td>The card stays. One red sentence</td><td>Wrong password: "Invalid username or password". Login not configured: "Analyst login is not configured on this server". Server unreachable: "Could not reach the NavOptix backend". Lockout: "Too many failed sign-in attempts. Try again later." Missing page key wording not chosen (<code>Q-2</code>).</td>
-            </tr>
-            <tr>
-              <td>Sign-in card</td><td>no permission</td><td>A signed-out person does not see the map</td><td>The card, with no map</td>
-            </tr>
-            <tr>
-              <td>USERS</td><td>empty</td><td>The create form, and "No logins yet." when the list is empty</td><td>"User logins". "Create a login". "Create login"</td>
-            </tr>
-            <tr>
-              <td>USERS</td><td>result</td><td>The new login in the list. The password box is empty</td><td>"Login created. Tell them the username and password - NavOptix does not show the password again."</td>
-            </tr>
-            <tr>
-              <td>USERS</td><td>error or refused</td><td>The form stays. The server's sentence is shown</td><td>"Client logins must be linked to an existing client". "You cannot delete the account you are signed in as"</td>
-            </tr>
-            <tr>
-              <td>USERS</td><td>no permission</td><td>A User does not get the form. Opening the address returns them to the map home</td><td>No permission sentence today</td>
-            </tr>
-            <tr>
-              <td>User voyage</td><td>result</td><td>Not built. Required: the planned track and the last computed figures, with no Compute and no waypoint edit</td><td>n/a screen not built, and screen is not chosen (<code>Q-3</code>)</td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
+  // ==========================================
+  // WINDY-STYLE ANIMATED PARTICLE CURRENT ENGINE
+  // ==========================================
+  const windyToggleLayer = L.layerGroup();
+  const canvas = document.getElementById('windy-canvas');
+  const ctx = canvas.getContext('2d');
+  let animFrameId = null;
+  let fetchTimer = null;
+  let currentGrid = null;
+  let particles = [];
+  const NUM_PARTICLES = 2200;
 
-      <h3>Interactive Sign-In Card State Preview</h3>
-      <div class="proto-box">
-        <div class="login-card-preview" id="analyst-login-preview">
-          <h4>NavOptix</h4>
-          <div class="sub">Sign in with your username and password.</div>
-          <label for="pv-user">Username</label>
-          <input id="pv-user" type="text" placeholder="Username" />
-          <label for="pv-pass">Password</label>
-          <input id="pv-pass" type="password" placeholder="Password" />
-          <button type="button" onclick="setMsg('')">Sign in</button>
-          <div class="login-msg" id="al-msg-preview"></div>
-        </div>
-        <div class="proto-controls">
-          <p><strong>Test exact wording for <code>#al-msg</code> states:</strong></p>
-          <div class="state-btns">
-            <button type="button" onclick="setMsg('')">Empty</button>
-            <button type="button" onclick="setMsg('Invalid username or password')">Wrong password (FR-6)</button>
-            <button type="button" onclick="setMsg('Analyst login is not configured on this server')">Not configured (FR-7)</button>
-            <button type="button" onclick="setMsg('Could not reach the NavOptix backend')">Unreachable (FR-8)</button>
-            <button type="button" onclick="setMsg('Too many failed sign-in attempts. Try again later.')">Lockout (FR-10)</button>
-            <button type="button" onclick="setMsg('[Pending Q-2: distinct refusal message, must not mention password or API key]')">Missing page key (FR-9)</button>
-          </div>
-        </div>
-      </div>
+  function resizeCanvas() {
+    const rect = document.getElementById('map-container').getBoundingClientRect();
+    canvas.width = Math.max(1, rect.width);
+    canvas.height = Math.max(1, rect.height);
+  }
+  window.addEventListener('resize', resizeCanvas);
+  resizeCanvas();
 
-      <h3>5.2 Sketch</h3>
-      <div class="diagram-card">
-        <pre class="mermaid">
-flowchart LR
-  Open[Open the desk] --> Card[Sign-in card]
-  Card -->|Sign in succeeds| Desk[Map]
-  Card -->|Sign in fails| Msg[One sentence on the card]
-  Desk --> Admin[Admin]
-  Desk --> User[User]
-  Admin --> Staff[Full desk and USERS]
-  User --> Own[Own vessels only]
-  Own -->|wished| Voyage[Read-only planned voyage]
-  Own -->|today| Home[Sent back to the map]
-        </pre>
-      </div>
+  function getStreamColor(knots) {
+    if (knots < 0.3) return '#0284c7';
+    if (knots < 0.7) return '#059669';
+    if (knots < 1.3) return '#eab308';
+    if (knots < 2.0) return '#f97316';
+    return '#ef4444';
+  }
 
-      <h3>5.3 Look, feel and wording</h3>
-      <p>
-        English. The card is a dark cover over the desk. This spec does not change colours, type, or placement. No units or number formats are shown on the sign-in card. The password is hidden while it is typed. The failure sentence is one line, in the existing red message style. Device size: the card is already <code>min(360px, 92vw)</code>. No separate accessibility requirement was asked. The username and password fields are required, and the browser stops Sign in when either is empty.
-      </p>
-    </section>
-
-    <section id="sec-6">
-      <h2><span class="sec-num">6.</span> Scope</h2>
-      <div class="table-wrap">
-        <table>
-          <thead>
-            <tr><th>In scope</th><th>Out of scope (and why)</th><th>Later (ready when wanted)</th></tr>
-          </thead>
-          <tbody>
-            <tr>
-              <td>The sign-in card, success, failure sentences, and log out</td>
-              <td>Appointing a client and a vessel. That is the Clients screen, and it was not part of this request</td>
-              <td>Password reset, password change, and remembering the device</td>
-            </tr>
-            <tr>
-              <td>Admin: every feature, and adding or removing a login</td>
-              <td>Colours, type, and placement of the card. Not asked</td>
-              <td>Any further screen a User might be given</td>
-            </tr>
-            <tr>
-              <td>User: own vessels, and a read-only planned voyage</td>
-              <td>Planning a voyage, editing a route, and reports, except that a User must not do those on the read-only view</td>
-              <td>Renaming the stored role values <code>analyst</code> and <code>client</code></td>
-            </tr>
-            <tr>
-              <td>The distinct failure sentences for a missing page key and for lockout</td>
-              <td>Physics, fuel, and cost figures. This spec shows none</td>
-              <td>—</td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
-    </section>
-
-    <section id="sec-7">
-      <h2><span class="sec-num">7.</span> Requirements</h2>
-      <p>Each requirement traces to a wish. The ids <code>L-</code>, <code>A-</code>, and <code>U-</code> from the 15 December draft are kept in the requirement text so they are not silently dropped. New ids are <code>FR-</code>.</p>
-      <div class="table-wrap">
-        <table>
-          <thead>
-            <tr><th>ID</th><th>Requirement</th><th>Traces to</th><th>Priority</th></tr>
-          </thead>
-          <tbody>
-            <tr><td><code>FR-1</code></td><td>When login is on and this tab has no session, the sign-in card is the first lasting view and the map cannot be used. (L2)</td><td>CW-1, UX-1</td><td><span class="pill pill-must">Must</span></td></tr>
-            <tr><td><code>FR-2</code></td><td>When login is off, the card does not stay and the desk opens. (L1)</td><td>CW-1</td><td><span class="pill pill-must">Must</span></td></tr>
-            <tr><td><code>FR-3</code></td><td>If the page cannot learn that login is off, the card stays. (L3)</td><td>CW-1</td><td><span class="pill pill-must">Must</span></td></tr>
-            <tr><td><code>FR-4</code></td><td>A matching username and password open the desk, clear the password box, and keep the session for this tab only. (L4, L5)</td><td>CW-1</td><td><span class="pill pill-must">Must</span></td></tr>
-            <tr><td><code>FR-5</code></td><td>The header names the person and the access level. (L6)</td><td>CW-2, UX-3</td><td><span class="pill pill-must">Must</span></td></tr>
-            <tr><td><code>FR-6</code></td><td>A wrong username or password shows "Invalid username or password". (L8)</td><td>CW-1, UX-2</td><td><span class="pill pill-must">Must</span></td></tr>
-            <tr><td><code>FR-7</code></td><td>When login has no signing secret, the card says "Analyst login is not configured on this server". (L9)</td><td>CW-1, UX-2</td><td><span class="pill pill-must">Must</span></td></tr>
-            <tr><td><code>FR-8</code></td><td>When the server cannot be reached, the card says "Could not reach the NavOptix backend". (L10)</td><td>CW-1, UX-2</td><td><span class="pill pill-must">Must</span></td></tr>
-            <tr><td><code>FR-9</code></td><td>When the page is refused before the password is checked, the card does not say the password is wrong. (L11)</td><td>CW-1, UX-2</td><td><span class="pill pill-must">Must</span></td></tr>
-            <tr><td><code>FR-10</code></td><td>When there have been too many failed attempts, the card says "Too many failed sign-in attempts. Try again later." (L12)</td><td>CW-1, UX-2</td><td><span class="pill pill-must">Must</span></td></tr>
-            <tr><td><code>FR-11</code></td><td>Log out drops the session. If login is on, the card returns and the vessel list is cleared. If login is off, the card does not return. (L13, L14, L15)</td><td>CW-1</td><td><span class="pill pill-must">Must</span></td></tr>
-            <tr><td><code>FR-12</code></td><td>The screen says Admin and User. The stored roles stay <code>analyst</code> and <code>client</code> until a later change. (A1, A2)</td><td>CW-2, UX-3</td><td><span class="pill pill-must">Must</span></td></tr>
-            <tr><td><code>FR-13</code></td><td>An Admin sees every feature, and can create an Admin login and a User login. A User login must be linked to an existing client. The password is not shown again. (A3, A4, A5)</td><td>CW-2</td><td><span class="pill pill-must">Must</span></td></tr>
-            <tr><td><code>FR-14</code></td><td>An Admin can remove another login and cannot remove the login they are signed in as. (A6)</td><td>CW-2</td><td><span class="pill pill-must">Must</span></td></tr>
-            <tr><td><code>FR-15</code></td><td>A User cannot open USERS and cannot create a login. (A7, U4)</td><td>CW-2, CW-3</td><td><span class="pill pill-must">Must</span></td></tr>
-            <tr><td><code>FR-16</code></td><td>A User sees only vessels appointed to their client. (U1)</td><td>CW-2</td><td><span class="pill pill-must">Must</span></td></tr>
-            <tr><td><code>FR-17</code></td><td>A User can open a voyage already planned for one of those vessels, and can only read it. (U2, U3)</td><td>CW-3, UX-4</td><td><span class="pill pill-must">Must</span></td></tr>
-            <tr><td><code>FR-18</code></td><td>A User is not shown another operator's voyage. (U5)</td><td>CW-3</td><td><span class="pill pill-must">Must</span></td></tr>
-            <tr><td><code>FR-19</code></td><td>A User who opens Plan Voyage, Clients, USERS, or Optimizations is not given those screens. (L7)</td><td>CW-2</td><td><span class="pill pill-must">Must</span></td></tr>
-          </tbody>
-        </table>
-      </div>
-
-      <h3>Acceptance Criteria</h3>
-      <div class="ac-grid">
-        <div class="ac-card">
-          <h4>FR-1 acceptance</h4>
-          <p><strong>AC-1.1</strong> Given login is on and this tab has no session, when the desk is opened, then only the sign-in card can be used.</p>
-          <p><strong>AC-1.2</strong> <em>(failure)</em> Given login is on, when the status call fails, then the card stays and the map does not open.</p>
-        </div>
-        <div class="ac-card">
-          <h4>FR-2 acceptance</h4>
-          <p><strong>AC-2.1</strong> Given login is off, when the desk is opened, then the card does not stay and the map can be used.</p>
-        </div>
-        <div class="ac-card">
-          <h4>FR-4 acceptance</h4>
-          <p><strong>AC-4.1</strong> Given a known username and the matching password, when Sign in is pressed, then the card hides and the password box is empty.</p>
-          <p><strong>AC-4.2</strong> <em>(failure)</em> Given a successful sign-in in one tab, when the same address is opened in a second tab, then the second tab shows the card.</p>
-        </div>
-        <div class="ac-card">
-          <h4>FR-6 acceptance</h4>
-          <p><strong>AC-6.1</strong> Given a username and a password that do not match, when Sign in is pressed, then the card says "Invalid username or password".</p>
-        </div>
-        <div class="ac-card">
-          <h4>FR-9 acceptance</h4>
-          <p><strong>AC-9.1</strong> Given the server refuses the page before checking the password, when Sign in is pressed, then the card does not say "Invalid username or password".</p>
-          <p><strong>AC-9.2</strong> <em>(failure)</em> Given that refusal, when the sentence is shown, then it does not include the API key.</p>
-        </div>
-        <div class="ac-card">
-          <h4>FR-10 acceptance</h4>
-          <p><strong>AC-10.1</strong> Given lockout is on and the server returns the lockout refusal, when Sign in is pressed, then the card says "Too many failed sign-in attempts. Try again later."</p>
-        </div>
-        <div class="ac-card">
-          <h4>FR-12 acceptance</h4>
-          <p><strong>AC-12.1</strong> Given an Admin and a User, when each signs in, then the header says <code>username admin</code> or <code>username user</code>.</p>
-          <p><strong>AC-12.2</strong> <em>(failure)</em> Given an existing login, when only the label changes, then that login still signs in and the stored role is still <code>analyst</code> or <code>client</code>.</p>
-        </div>
-        <div class="ac-card">
-          <h4>FR-13 acceptance</h4>
-          <p><strong>AC-13.1</strong> Given an Admin on USERS, when they create a User login linked to an existing client, then the login appears and the password is not shown again.</p>
-          <p><strong>AC-13.2</strong> <em>(failure)</em> Given a User login with no linked client, when create is pressed, then no login is added and the refusal says the login must be linked to an existing client.</p>
-        </div>
-        <div class="ac-card">
-          <h4>FR-15 acceptance</h4>
-          <p><strong>AC-15.1</strong> Given a User session, when that User tries to create a login, then the request is refused and no login is added.</p>
-        </div>
-        <div class="ac-card">
-          <h4>FR-16 acceptance</h4>
-          <p><strong>AC-16.1</strong> Given a User linked to one client, when the map loads, then only that client's appointed vessels are listed.</p>
-          <p><strong>AC-16.2</strong> <em>(failure)</em> Given a vessel appointed only to another client, when this User is signed in, then that vessel is absent.</p>
-        </div>
-        <div class="ac-card">
-          <h4>FR-17 acceptance</h4>
-          <p><strong>AC-17.1</strong> Given a voyage already planned for a vessel of this User's client, when the User opens it, then the track and the last computed figures are shown.</p>
-          <p><strong>AC-17.2</strong> <em>(failure)</em> Given that read-only view, when the User tries to Compute or to move a waypoint, then the route does not change.</p>
-        </div>
-        <div class="ac-card">
-          <h4>FR-18 acceptance</h4>
-          <p><strong>AC-18.1</strong> Given a voyage for another client's vessel, when this User looks for voyages, then that voyage is not shown.</p>
-        </div>
-      </div>
-      <p style="margin-top:0.85rem;font-size:0.86rem;color:var(--text-muted);">
-        Acceptance for FR-3, FR-5, FR-7, FR-8, FR-11, FR-14, and FR-19 is the pass line already stated in the requirement: the named sentence or the named screen behaviour, and the opposite result must not happen. Those criteria are <code>AC-3.1</code>, <code>AC-5.1</code>, <code>AC-7.1</code>, <code>AC-8.1</code>, <code>AC-11.1</code>, <code>AC-14.1</code>, and <code>AC-19.1</code>.
-      </p>
-    </section>
-
-    <section id="sec-8">
-      <h2><span class="sec-num">8.</span> Quality requirements</h2>
-      <div class="table-wrap">
-        <table>
-          <thead>
-            <tr><th>ID</th><th>Area</th><th>Requirement</th><th>How it is checked</th></tr>
-          </thead>
-          <tbody>
-            <tr><td><code>NFR-1</code></td><td>Speed</td><td>n/a - sign-in is not a route calculation. No 60-second route budget applies</td><td>n/a</td></tr>
-            <tr><td><code>NFR-2</code></td><td>Access</td><td>A signed-out stranger sees the card when login is on, and does not see the map. A User cannot create a login. An Admin can</td><td>AC-1.1, AC-15.1, and a real-browser sign-in</td></tr>
-            <tr><td><code>NFR-3</code></td><td>Secrets</td><td>The password, the API key, and the session token are not shown in a failure sentence, a login list, or this spec. The password is not stored as plain text</td><td><code>test_password_hash_not_plaintext_on_disk</code>, and a read of the failure sentence</td></tr>
-            <tr><td><code>NFR-4</code></td><td>When a dependency is down</td><td>If the server cannot be reached, the card says so. If login cannot be confirmed off, the card stays. The desk does not open on a guess</td><td>AC-1.2, AC-8.1</td></tr>
-            <tr><td><code>NFR-5</code></td><td>Data rights</td><td>n/a - sign-in uses no outside chart, weather, or AIS feed</td><td>n/a</td></tr>
-            <tr><td><code>NFR-6</code></td><td>Privacy and tenant separation</td><td>A User sees only their client's vessels and voyages. A failure does not name another account</td><td>AC-16.2, AC-18.1. <code>test_login_http_success_and_failure</code> checks the refusal does not echo the username</td></tr>
-          </tbody>
-        </table>
-      </div>
-    </section>
-
-    <section id="sec-9">
-      <h2><span class="sec-num">9.</span> Figures, claims and domain rules</h2>
-      <h3>9.1 Figures shown</h3>
-      <p>n/a - this spec shows no distance, fuel, cost, or compliance figure.</p>
-      <h3>9.2 Domain rules and physics entities</h3>
-      <p>n/a - holds no physics entity. Sign-in and access do not produce a physical quantity or a route cost.</p>
-      <h3>9.3 Things we must not claim</h3>
-      <div class="callout danger">
-        <ul class="clean" style="margin:0;">
-          <li>Do not say the password is wrong when the password was not checked.</li>
-          <li>Do not say a User can plan, compute, or edit a route.</li>
-          <li>Do not say the read-only voyage view is in the product. It is not.</li>
-          <li>Do not say the screen already says Admin and User. It says "Full access" and "Client (limited)".</li>
-          <li>Do not print a password, an API key, or a session token.</li>
-        </ul>
-      </div>
-    </section>
-
-    <section id="sec-10">
-      <h2><span class="sec-num">10.</span> Design</h2>
-      <p>n/a - sections 1 to 9 are not agreed. The template says design is written after that agreement. The wiring that exists today is recorded in <a href="#sec-16" style="color:var(--accent);">section 16</a>, so it is not lost.</p>
-    </section>
-
-    <section id="sec-11">
-      <h2><span class="sec-num">11.</span> Test plan</h2>
-      <p>No test in this table was run for this rewrite. Status is the last known state of the file, not a fresh run.</p>
-      <div class="table-wrap">
-        <table>
-          <thead>
-            <tr><th>Criterion</th><th>Test (file::name)</th><th>Kind</th><th>Status</th></tr>
-          </thead>
-          <tbody>
-            <tr><td>AC-4.1, AC-6.1</td><td><code>backend/tests/test_analyst_auth.py::test_login_http_success_and_failure</code></td><td>HTTP</td><td>planned to re-run. Not run for this rewrite</td></tr>
-            <tr><td>AC-15.1</td><td><code>backend/tests/test_analyst_auth.py::test_client_login_cannot_create_users</code></td><td>HTTP</td><td>planned to re-run. Not run for this rewrite</td></tr>
-            <tr><td>FR-2, FR-3</td><td><code>backend/tests/test_analyst_auth.py::test_auth_status_reports_flag</code> and <code>backend/tests/test_frontend_v4_ops_desk.py::test_login_wall_honours_the_server_flag</code></td><td>HTTP/source</td><td>planned to re-run. Not run for this rewrite</td></tr>
-            <tr><td>FR-7</td><td><code>backend/tests/test_frontend_v4_ops_desk.py::test_login_failure_message_distinguishes_unconfigured_from_wrong_password</code></td><td>source</td><td>planned to re-run. Not run for this rewrite</td></tr>
-            <tr><td>FR-10 server refusal</td><td><code>backend/tests/test_login_lockout.py::test_flag_on_locks_even_correct_password</code></td><td>HTTP</td><td>planned to re-run. Not run for this rewrite</td></tr>
-            <tr><td>AC-10.1 page sentence</td><td>none</td><td>real browser</td><td>planned. The page does not show this sentence today</td></tr>
-            <tr><td>AC-9.1</td><td>none</td><td>real browser</td><td>planned. The page shows the password sentence today</td></tr>
-            <tr><td>AC-1.1, AC-4.2, AC-11.1, AC-12.1, AC-16.1, AC-17.1, AC-17.2, AC-18.1</td><td>none</td><td>real browser</td><td>planned</td></tr>
-            <tr><td>FR-13, FR-14, FR-16</td><td><code>backend/tests/test_analyst_auth.py::test_client_login_requires_client_id</code> and the fleet filter in <code>backend/main.py</code> <code>fleet_appointed</code></td><td>unit/HTTP</td><td>planned to re-run. Not run for this rewrite</td></tr>
-          </tbody>
-        </table>
-      </div>
-      <p><strong>Real-browser check:</strong> Sign in as an Admin and as a User. Confirm the card, the header, the vessel list, log out, and the two failure sentences that are wrong today. After the read-only view is built, open one planned voyage as that User and try Compute and a waypoint drag.</p>
-      <p><strong>Visual check by RAMVA:</strong> With login on, the first picture is the sign-in card and no map. After an Admin signs in, the header shows the name and Admin. After a User signs in, the header shows the name and User, and the staff buttons are absent.</p>
-      <p><strong><code>docs/TEST_PLAN.md</code> rows to add:</strong> a browser row for the sign-in sentences, and a browser row for the User read-only voyage, once <code>Q-3</code> names the screen. Not added in this rewrite.</p>
-    </section>
-
-    <section id="sec-12">
-      <h2><span class="sec-num">12.</span> Rollout</h2>
-      <div class="table-wrap">
-        <table>
-          <thead>
-            <tr><th>Item</th><th>Answer</th></tr>
-          </thead>
-          <tbody>
-            <tr><td>Flag and default</td><td><code>ANALYST_AUTH_ENABLED=0</code> (login off). <code>LOGIN_LOCKOUT_ENABLED</code> is off unless set to 1</td></tr>
-            <tr><td>Switch-on steps</td><td>n/a - this rewrite does not switch anything on. Turning login on is a deployment setting, and the signing secret must already be set, or sign-in returns the "not configured" sentence</td></tr>
-            <tr><td>Cache version bump needed</td><td>No. This spec does not change a route graph</td></tr>
-            <tr><td>Docs to update</td><td><code>docs/USER_MANUAL.md</code> section 1, when the labels or the User voyage view change. Not updated in this rewrite</td></tr>
-            <tr><td>How to switch it off again</td><td>Set <code>ANALYST_AUTH_ENABLED</code> back to 0 and restart the backend. The card then does not stay</td></tr>
-            <tr><td>Who is told, and with what wording</td><td>n/a - nothing is being switched on by this draft</td></tr>
-          </tbody>
-        </table>
-      </div>
-    </section>
-
-    <section id="sec-13">
-      <h2><span class="sec-num">13.</span> Risks, assumptions, open questions</h2>
-      <div class="table-wrap">
-        <table>
-          <thead>
-            <tr><th>ID</th><th>Kind</th><th>Statement</th><th>Owner</th><th>Resolved by</th></tr>
-          </thead>
-          <tbody>
-            <tr><td><code>R-1</code></td><td>risk</td><td>A User who is given the staff desk can plan and edit voyages. The read-only view must not reopen Plan Voyage</td><td>code owner</td><td>AC-17.2</td></tr>
-            <tr><td><code>R-2</code></td><td>risk</td><td>Showing "Invalid username or password" for a missing page key sends the person to retype a password that was never checked</td><td>code owner</td><td>AC-9.1</td></tr>
-            <tr><td><code>Q-1</code></td><td>open question</td><td><code>INTERVIEW_GUIDE.md</code> was not available, so the interview the template requires is not complete</td><td>RAMVA</td><td>The guide is supplied and the interview is done</td></tr>
-            <tr><td><code>Q-2</code></td><td>open question</td><td>The exact sentence for a page refused before the password check is not chosen. The requirement is only that it is not the password sentence</td><td>RAMVA</td><td>A chosen sentence</td></tr>
-            <tr><td><code>Q-3</code></td><td>open question</td><td>Which screen is the User's read-only voyage: the results view, the advice sheet, or a new view</td><td>RAMVA</td><td>A chosen screen</td></tr>
-            <tr><td><code>Q-4</code></td><td>open question</td><td>Who the code owner is. This draft does not name one</td><td>RAMVA</td><td>A name</td></tr>
-            <tr><td><code>Q-5</code></td><td>open question</td><td>RAMVA has not said "this is what I want"</td><td>RAMVA</td><td>Sign-off in section 15</td></tr>
-          </tbody>
-        </table>
-      </div>
-      <div class="callout warn">
-        A spec with an open question that changes the build is not approved. <strong><code>Q-2</code></strong> and <strong><code>Q-3</code></strong> change the build. Status stays <strong>draft</strong>.
-      </div>
-    </section>
-
-    <section id="sec-14">
-      <h2><span class="sec-num">14.</span> Decisions</h2>
-      <div class="table-wrap">
-        <table>
-          <thead>
-            <tr><th>ID</th><th>Date</th><th>Decision</th><th>Decided by</th><th>Why</th></tr>
-          </thead>
-          <tbody>
-            <tr><td><code>D-1</code></td><td>2026-12-15</td><td>PRD 1 starts with the sign-in page</td><td>Vijay</td><td>"first step will be the login in page"</td></tr>
-            <tr><td><code>D-2</code></td><td>2026-12-15</td><td>Two access levels: Admin with every feature and the right to add a login; User with a limited desk, usually a ship operator</td><td>Vijay</td><td>CW-2, in those words</td></tr>
-            <tr><td><code>D-3</code></td><td>2026-12-15</td><td>The User may open a voyage already planned for their ship, read-only, and still cannot compute, edit the route, or add a login</td><td>Vijay</td><td>CW-3, the option chosen that day</td></tr>
-            <tr><td><code>D-4</code></td><td>2026-12-20</td><td>This rewrite keeps the 15 December ids in the requirement text and adds FR ids, so the old ids are not silently renumbered</td><td>This draft</td><td>The template's ids are permanent. RAMVA has not confirmed this mapping</td></tr>
-          </tbody>
-        </table>
-      </div>
-    </section>
-
-    <section id="sec-15">
-      <h2><span class="sec-num">15.</span> Sign-off</h2>
-      <div class="table-wrap">
-        <table>
-          <thead>
-            <tr><th>Gate</th><th>Who</th><th>Date</th><th>Note</th></tr>
-          </thead>
-          <tbody>
-            <tr><td>Interview complete, every section filled or n/a</td><td>—</td><td>—</td><td>Not done. Q-1</td></tr>
-            <tr><td>Spec approved: "this is what I want"</td><td>RAMVA</td><td>—</td><td>Not done. Q-5</td></tr>
-            <tr><td>Physics signed (if section 9.2 has physics)</td><td>n/a</td><td>—</td><td>n/a - holds no physics entity</td></tr>
-            <tr><td>Built, all criteria in section 11 passing</td><td>code owner</td><td>—</td><td>Not done. Several criteria have no test yet, and the tests named above were not re-run for this rewrite</td></tr>
-            <tr><td>Shown working to RAMVA</td><td>RAMVA</td><td>—</td><td>Not done</td></tr>
-          </tbody>
-        </table>
-      </div>
-    </section>
-
-    <section id="sec-16">
-      <h2><span class="sec-num">16.</span> As-built record</h2>
-      <div class="table-wrap">
-        <table>
-          <thead>
-            <tr><th>ID</th><th>Gap or defect</th><th>Evidence (file:line)</th><th>Severity</th><th>Reproduced by running?</th></tr>
-          </thead>
-          <tbody>
-            <tr>
-              <td><code>G-1</code></td>
-              <td>Any sign-in failure other than HTTP 503 is shown as "Invalid username or password", including a missing API key and a lockout</td>
-              <td><code>navoptix_mvp.html:12487-12489</code>, <code>backend/main.py:277-278</code> (key refusal), <code>backend/main.py:1674-1677</code> (lockout refusal)</td>
-              <td><span class="pill pill-high">high</span></td>
-              <td>No. Read from source on 20 December 2026. The 14 December screen showed the password sentence</td>
-            </tr>
-            <tr>
-              <td><code>G-2</code></td>
-              <td>The screen does not say Admin and User</td>
-              <td><code>navoptix_mvp.html:12441</code>, <code>navoptix_mvp.html:13256-13257</code></td>
-              <td><span class="pill pill-med">medium</span></td>
-              <td>No. Read from source</td>
-            </tr>
-            <tr>
-              <td><code>G-3</code></td>
-              <td>A User cannot open a planned voyage. The address returns them to the map</td>
-              <td><code>navoptix_mvp.html:14009-14014</code></td>
-              <td><span class="pill pill-high">high</span></td>
-              <td>No. Read from source</td>
-            </tr>
-            <tr>
-              <td><code>G-4</code></td>
-              <td>A User who is refused USERS is sent to the map with no permission sentence</td>
-              <td><code>navoptix_mvp.html:14010-14014</code></td>
-              <td><span class="pill pill-low">low</span></td>
-              <td>No. Read from source</td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
-      <p><strong>Checked against commit:</strong> <code>068ba09b</code> on <code>feat/new-ui-november-2026</code>, page header <em>Voyage Optimization v3.22.0</em>. Read from source on 20 December 2026. Tests were not re-run.</p>
-      <p><strong>What was built differently from sections 7–10, and why:</strong> Section 10 is not written, because sections 1 to 9 are not agreed. Today the header says <code>username full access</code> or <code>username client</code> (<code>navoptix_mvp.html</code> lines 12440–12441). The USERS list says "Full access" and "Client (limited)" (lines 13256–13257). A User who opens a voyage address is sent back to <code>#/</code> (lines 14009–14014). There is no read-only voyage view.</p>
-      <p><strong>What already matches the spec, from the same read:</strong> login defaults off (<code>backend/services/analyst_store.py:50-51</code>). The card stays up when status does not say login is off (<code>navoptix_mvp.html:12456-12467</code>). A User's vessel list is limited to their client (<code>backend/main.py:1974-1981</code>). A client login must be linked to an existing client (<code>backend/main.py:1737-1739</code>). A client cannot create a login (<code>backend/tests/test_analyst_auth.py:233-244</code>). An Admin cannot delete the account they are signed in as (<code>backend/main.py:1753</code>).</p>
-      <p><strong>Not verified in this record:</strong> a live sign-in, the vessel list in the browser, lockout on this deployment, and any test run. <code>LOGIN_LOCKOUT_ENABLED</code> was not read from the running server's environment.</p>
-    </section>
-
-    <section id="sec-17">
-      <h2><span class="sec-num">17.</span> Change history</h2>
-      <div class="table-wrap">
-        <table>
-          <thead>
-            <tr><th>Date</th><th>Version</th><th>Change</th><th>By</th></tr>
-          </thead>
-          <tbody>
-            <tr><td>2026-12-15</td><td>0.1</td><td>First PRD 1 note: sign-in card, then Admin and User</td><td>Draft from the login page and the access request</td></tr>
-            <tr><td>2026-12-20</td><td>0.2</td><td>Rewritten to TEMPLATE.md. Old L-, A-, and U- ids kept in the requirement text. Interview, approval, and the unbuilt User voyage left open</td><td>Rewrite requested by Vijay</td></tr>
-          </tbody>
-        </table>
-      </div>
-    </section>
-
-    <footer>
-      <span>NavOptix PRD 1 · SDD-101 · draft</span>
-      <span>20 December 2026</span>
-    </footer>
-  </main>
-
-  <script>
-    mermaid.initialize({ startOnLoad: true, theme: 'dark', securityLevel: 'loose' });
-    function setMsg(text) {
-      document.getElementById('al-msg-preview').textContent = text;
+  function initParticles() {
+    particles = [];
+    for (let i = 0; i < NUM_PARTICLES; i++) {
+      particles.push({
+        x: Math.random() * canvas.width,
+        y: Math.random() * canvas.height,
+        age: Math.floor(Math.random() * 70),
+        maxAge: 45 + Math.floor(Math.random() * 45)
+      });
     }
-  </script>
+  }
+
+  function sampleGridLatLng(lat, lng) {
+    if (!currentGrid) return null;
+    if (lat < currentGrid.s || lat > currentGrid.n) return null;
+    let normLng = lng;
+    while (normLng < currentGrid.w) normLng += 360;
+    while (normLng > currentGrid.e) normLng -= 360;
+    if (normLng < currentGrid.w || normLng > currentGrid.e) return null;
+
+    const fy = ((lat - currentGrid.s) / (currentGrid.n - currentGrid.s)) * (currentGrid.rows - 1);
+    const fx = ((normLng - currentGrid.w) / (currentGrid.e - currentGrid.w)) * (currentGrid.cols - 1);
+
+    const nr = Math.round(fy);
+    const nc = Math.round(fx);
+    if (!currentGrid.uGrid[nr] || currentGrid.uGrid[nr][nc] === null) return null;
+
+    const r0 = Math.floor(fy);
+    const c0 = Math.floor(fx);
+    const r1 = Math.min(currentGrid.rows - 1, r0 + 1);
+    const c1 = Math.min(currentGrid.cols - 1, c0 + 1);
+    const wy = fy - r0;
+    const wx = fx - c0;
+
+    const fallbackU = currentGrid.uGrid[nr][nc];
+    const fallbackV = currentGrid.vGrid[nr][nc];
+
+    const u00 = currentGrid.uGrid[r0][c0] !== null ? currentGrid.uGrid[r0][c0] : fallbackU;
+    const u10 = currentGrid.uGrid[r0][c1] !== null ? currentGrid.uGrid[r0][c1] : fallbackU;
+    const u01 = currentGrid.uGrid[r1][c0] !== null ? currentGrid.uGrid[r1][c0] : fallbackU;
+    const u11 = currentGrid.uGrid[r1][c1] !== null ? currentGrid.uGrid[r1][c1] : fallbackU;
+
+    const v00 = currentGrid.vGrid[r0][c0] !== null ? currentGrid.vGrid[r0][c0] : fallbackV;
+    const v10 = currentGrid.vGrid[r0][c1] !== null ? currentGrid.vGrid[r0][c1] : fallbackV;
+    const v01 = currentGrid.vGrid[r1][c0] !== null ? currentGrid.vGrid[r1][c0] : fallbackV;
+    const v11 = currentGrid.vGrid[r1][c1] !== null ? currentGrid.vGrid[r1][c1] : fallbackV;
+
+    const u = (1 - wy) * ((1 - wx) * u00 + wx * u10) + wy * ((1 - wx) * u01 + wx * u11);
+    const v = (1 - wy) * ((1 - wx) * v00 + wx * v10) + wy * ((1 - wx) * v01 + wx * v11);
+    const speed = Math.sqrt(u * u + v * v);
+    return { u: u, v: v, speed: speed };
+  }
+
+  function sampleField(x, y) {
+    if (!currentGrid) return null;
+    const latlng = map.containerPointToLatLng([x, y]);
+    return sampleGridLatLng(latlng.lat, latlng.lng);
+  }
+
+  function animateParticles() {
+    if (!map.hasLayer(windyToggleLayer)) return;
+
+    ctx.globalCompositeOperation = 'destination-in';
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.90)';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.globalCompositeOperation = 'source-over';
+
+    ctx.lineWidth = 2.0;
+    ctx.lineCap = 'round';
+
+    if (currentGrid) {
+      for (let i = 0; i < particles.length; i++) {
+        const p = particles[i];
+        p.age++;
+        if (p.age > p.maxAge) {
+          p.x = Math.random() * canvas.width;
+          p.y = Math.random() * canvas.height;
+          p.age = 0;
+          continue;
+        }
+
+        const vec = sampleField(p.x, p.y);
+        if (!vec || vec.speed < 0.01) {
+          p.x = Math.random() * canvas.width;
+          p.y = Math.random() * canvas.height;
+          p.age = 0;
+          continue;
+        }
+
+        const visualBoost = Math.max(1.8, 3.2 / Math.max(0.25, vec.speed));
+        const nx = p.x + vec.u * visualBoost;
+        const ny = p.y - vec.v * visualBoost;
+
+        ctx.beginPath();
+        ctx.strokeStyle = getStreamColor(vec.speed);
+        ctx.moveTo(p.x, p.y);
+        ctx.lineTo(nx, ny);
+        ctx.stroke();
+
+        p.x = nx;
+        p.y = ny;
+
+        if (p.x < 0 || p.x > canvas.width || p.y < 0 || p.y > canvas.height) {
+          p.x = Math.random() * canvas.width;
+          p.y = Math.random() * canvas.height;
+          p.age = 0;
+        }
+      }
+    }
+
+    animFrameId = requestAnimationFrame(animateParticles);
+  }
+
+  async function fetchCurrentField() {
+    const statusEl = document.getElementById('current-status');
+    if (map.hasLayer(windyToggleLayer)) {
+      statusEl.innerHTML = '<b>Loading Ocean Currents...</b>';
+    }
+
+    const bounds = map.getBounds();
+    const s = Math.max(-75, bounds.getSouth());
+    const n = Math.min(75, bounds.getNorth());
+    const w = bounds.getWest();
+    const e = bounds.getEast();
+
+    const rows = 7;
+    const cols = 9;
+    const coords = [];
+
+    for (let r = 0; r < rows; r++) {
+      const lat = s + ((n - s) * r) / (rows - 1);
+      for (let c = 0; c < cols; c++) {
+        const rawLng = w + ((e - w) * c) / (cols - 1);
+        const normLng = ((((rawLng + 180) % 360) + 360) % 360) - 180;
+        coords.push({ r: r, c: c, lat: lat.toFixed(2), lng: normLng.toFixed(2) });
+      }
+    }
+
+    const chunks = [];
+    for (let i = 0; i < coords.length; i += 15) {
+      chunks.push(coords.slice(i, i + 15));
+    }
+
+    const uGrid = Array.from({ length: rows }, function() { return Array(cols).fill(null); });
+    const vGrid = Array.from({ length: rows }, function() { return Array(cols).fill(null); });
+    let waterPoints = 0;
+
+    try {
+      for (let chunkIdx = 0; chunkIdx < chunks.length; chunkIdx++) {
+        const ch = chunks[chunkIdx];
+        const lats = ch.map(function(item) { return item.lat; }).join(',');
+        const lngs = ch.map(function(item) { return item.lng; }).join(',');
+        const url = 'https://marine-api.open-meteo.com/v1/marine?latitude=' + lats +
+                    '&longitude=' + lngs +
+                    '&current=ocean_current_velocity,ocean_current_direction&velocity_unit=kn';
+        const res = await fetch(url);
+        const data = await res.json();
+        const items = Array.isArray(data) ? data : [data];
+
+        items.forEach(function(pt, itemIdx) {
+          const meta = ch[itemIdx];
+          if (!meta || !pt || !pt.current) return;
+          const vel = pt.current.ocean_current_velocity;
+          const dir = pt.current.ocean_current_direction;
+          if (vel === null || vel === undefined || dir === null || dir === undefined) return;
+
+          const rad = (dir * Math.PI) / 180;
+          uGrid[meta.r][meta.c] = vel * Math.sin(rad);
+          vGrid[meta.r][meta.c] = vel * Math.cos(rad);
+          waterPoints++;
+        });
+      }
+
+      currentGrid = { rows: rows, cols: cols, s: s, n: n, w: w, e: e, uGrid: uGrid, vGrid: vGrid };
+      if (particles.length === 0) initParticles();
+      if (map.hasLayer(windyToggleLayer)) {
+        statusEl.innerHTML = '<b>Ocean Surface Currents (kt)</b> &bull; ' + waterPoints + ' pts';
+      }
+      renderAll();
+    } catch (err) {
+      console.warn('Windy current field error:', err);
+      if (map.hasLayer(windyToggleLayer)) {
+        statusEl.innerHTML = '<b>Currents API Rate-Limited &mdash; Pan to Retry</b>';
+      }
+    }
+  }
+
+  function startWindyCurrents() {
+    document.getElementById('current-legend').style.display = 'block';
+    resizeCanvas();
+    initParticles();
+    if (!animFrameId) animateParticles();
+    fetchCurrentField();
+  }
+
+  function stopWindyCurrents() {
+    document.getElementById('current-legend').style.display = 'none';
+    if (animFrameId) {
+      cancelAnimationFrame(animFrameId);
+      animFrameId = null;
+    }
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+  }
+
+  // ==========================================
+  // MAP INITIALIZATION
+  // ==========================================
+  const map = L.map('map', {
+    center: [12.97, 74.80],
+    zoom: 6,
+    layers: [cartoDark, openSeaMap]
+  });
+
+  map.on('overlayadd', function(e) {
+    if (e.layer === windyToggleLayer) startWindyCurrents();
+  });
+  map.on('overlayremove', function(e) {
+    if (e.layer === windyToggleLayer) stopWindyCurrents();
+  });
+  map.on('movestart', function() {
+    if (map.hasLayer(windyToggleLayer)) ctx.clearRect(0, 0, canvas.width, canvas.height);
+  });
+  map.on('moveend', function() {
+    if (map.hasLayer(windyToggleLayer)) {
+      clearTimeout(fetchTimer);
+      fetchTimer = setTimeout(fetchCurrentField, 350);
+    }
+  });
+
+  setTimeout(function() { map.invalidateSize(); resizeCanvas(); }, 250);
+
+  let waypoints = [];
+  let historyStack = [];
+  let redoStack = [];
+  let activeDragIndex = null;
+
+  let hazardFeatures = [
+    {
+      type: 'Feature',
+      properties: { kind: 'traffic', name: 'Arabian Sea Traffic Lane', density: 0.8 },
+      geometry: {
+        type: 'Polygon',
+        coordinates: [[[72.5, 11.2], [74.2, 11.2], [74.2, 12.6], [72.5, 12.6], [72.5, 11.2]]]
+      }
+    }
+  ];
+
+  const hazardLayer = L.layerGroup().addTo(map);
+  const skeletonLayer = L.layerGroup().addTo(map);
+  const isochroneLayer = L.layerGroup().addTo(map);
+  const xteLayer = L.layerGroup().addTo(map);
+  const routeLayer = L.layerGroup().addTo(map);
+  const hoverPreviewLayer = L.layerGroup().addTo(map);
+  const labelLayer = L.layerGroup().addTo(map);
+  const handlesLayer = L.layerGroup().addTo(map);
+
+  L.control.layers(
+    { 'Dark Nautical (Best for Currents)': cartoDark, 'OpenStreetMap': osmBase },
+    {
+      'OpenSeaMap Seamarks': openSeaMap,
+      'Ocean Currents (Windy Streamlines)': windyToggleLayer,
+      'AIS Traffic Density': aisDensityLayer,
+      'Traffic & Hazard Polygons': hazardLayer,
+      'Voronoi-Visibility / Search Skeleton': skeletonLayer
+    }
+  ).addTo(map);
+
+  function applySelectedPorts() {
+    const idxA = parseInt(document.getElementById('port-a').value, 10) || 0;
+    const idxB = parseInt(document.getElementById('port-b').value, 10) || 0;
+    const pA = PORTS[idxA];
+    const pB = PORTS[idxB];
+    const defaultMode = document.getElementById('default-mode').value;
+    const defaultXte = parseFloat(document.getElementById('default-xte').value) || 0.5;
+
+    if (!pA || pA.lat === null || !pB || pB.lat === null) return;
+
+    saveSnapshot();
+    const svcSpeed = parseFloat(document.getElementById('vessel-speed').value) || 14;
+    waypoints = [
+      { id: String(Date.now()) + '_a', name: pA.name, lat: pA.lat, lng: pA.lng, legType: defaultMode, xtePort: defaultXte, xteStbd: defaultXte, speed: svcSpeed },
+      { id: String(Date.now()) + '_b', name: pB.name, lat: pB.lat, lng: pB.lng, legType: defaultMode, xtePort: defaultXte, xteStbd: defaultXte, speed: svcSpeed }
+    ];
+    renderAll();
+    map.fitBounds(L.latLngBounds([[pA.lat, pA.lng], [pB.lat, pB.lng]]), { padding: [60, 60] });
+  }
+
+  function renderHazards() {
+    hazardLayer.clearLayers();
+    hazardFeatures.forEach(function(feat) {
+      const kind = (feat.properties && feat.properties.kind) || 'land';
+      const isTraffic = kind === 'traffic';
+      L.geoJSON(feat, {
+        style: {
+          color: isTraffic ? '#f59e0b' : '#ef4444',
+          weight: 1.5,
+          dashArray: isTraffic ? '4, 4' : null,
+          fillColor: isTraffic ? '#f59e0b' : '#dc2626',
+          fillOpacity: isTraffic ? 0.14 : 0.22,
+          interactive: false
+        }
+      }).addTo(hazardLayer);
+    });
+  }
+  renderHazards();
+
+  function handleHazardGeoJson(event) {
+    const file = event.target.files[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = function(e) {
+      try {
+        const parsed = JSON.parse(e.target.result);
+        const feats = parsed.type === 'FeatureCollection' ? parsed.features : [parsed];
+        feats.forEach(function(f) {
+          if (f && f.geometry) hazardFeatures.push(f);
+        });
+        renderHazards();
+        renderAll();
+        document.getElementById('opt-status').textContent = 'Loaded ' + feats.length + ' hazard/traffic polygon(s).';
+      } catch (err) {
+        document.getElementById('opt-status').textContent = 'Invalid GeoJSON file.';
+      }
+      event.target.value = '';
+    };
+    reader.readAsText(file);
+  }
+
+  function computeCurrentLegCost(wpA, wpB, vesselSpeedKnots) {
+    const fromPt = turf.point([wpA.lng, wpA.lat]);
+    const toPt = turf.point([wpB.lng, wpB.lat]);
+    const mode = wpB.legType || 'RL';
+    const distNM = mode === 'RL'
+      ? turf.rhumbDistance(fromPt, toPt, { units: 'nauticalmiles' })
+      : turf.distance(fromPt, toPt, { units: 'nauticalmiles' });
+    const courseDeg = mode === 'RL'
+      ? (turf.rhumbBearing(fromPt, toPt) + 360) % 360
+      : (turf.bearing(fromPt, toPt) + 360) % 360;
+    const courseRad = (courseDeg * Math.PI) / 180;
+
+    const samples = [0.25, 0.5, 0.75];
+    let sumU = 0, sumV = 0, valid = 0;
+    samples.forEach(function(t) {
+      const lat = wpA.lat + (wpB.lat - wpA.lat) * t;
+      const lng = wpA.lng + (wpB.lng - wpA.lng) * t;
+      const vec = sampleGridLatLng(lat, lng);
+      if (vec) {
+        sumU += vec.u;
+        sumV += vec.v;
+        valid++;
+      }
+    });
+
+    const u = valid > 0 ? sumU / valid : 0;
+    const v = valid > 0 ? sumV / valid : 0;
+
+    const hx = Math.sin(courseRad), hy = Math.cos(courseRad);
+    const cAlong = u * hx + v * hy;
+    const cCross = Math.abs(u * hy - v * hx);
+
+    const crabTerm = Math.max(0.2, 1 - Math.pow(Math.min(0.9, cCross / Math.max(1, vesselSpeedKnots)), 2));
+    const groundSpeed = Math.max(1.5, vesselSpeedKnots * Math.sqrt(crabTerm) + cAlong);
+    const timeHours = distNM / groundSpeed;
+    const fuelIndex = Math.pow(vesselSpeedKnots, 3) * timeHours;
+
+    return { distNM: distNM, groundSpeed: groundSpeed, timeHours: timeHours, fuelIndex: fuelIndex, cAlong: cAlong };
+  }
+
+  function buildIsochroneRing(originWp, vesselSpeedKnots, stepHours) {
+    const ring = [];
+    for (let brg = 0; brg < 360; brg += 15) {
+      const probe = turf.destination(turf.point([originWp.lng, originWp.lat]), vesselSpeedKnots * stepHours, brg, { units: 'nauticalmiles' });
+      const cand = { lat: probe.geometry.coordinates[1], lng: probe.geometry.coordinates[0], legType: 'GC' };
+      const cost = computeCurrentLegCost(originWp, cand, vesselSpeedKnots);
+      const actualDist = cost.groundSpeed * stepHours;
+      const adjusted = turf.destination(turf.point([originWp.lng, originWp.lat]), actualDist, brg, { units: 'nauticalmiles' });
+      ring.push([adjusted.geometry.coordinates[1], adjusted.geometry.coordinates[0]]);
+    }
+    ring.push(ring[0]);
+    return ring;
+  }
+
+  function getLandPolygons() {
+    return hazardFeatures.filter(function(f) {
+      return !f.properties || f.properties.kind !== 'traffic';
+    });
+  }
+
+  function getTrafficPolygons() {
+    return hazardFeatures.filter(function(f) {
+      return f.properties && f.properties.kind === 'traffic';
+    });
+  }
+
+  // Multi-region coastline polygons (Europe, Africa, Middle East, South & SE Asia)
+  const DEFAULT_LAND_POLYGONS = [
+    // Western & Southern Europe
+    {
+      type: 'Feature',
+      properties: { kind: 'land', name: 'Western & Southern Europe' },
+      geometry: {
+        type: 'Polygon',
+        coordinates: [[
+          [4.30, 52.10], [2.50, 51.05], [-1.80, 49.65], [-4.50, 48.35], [-9.25, 42.90],
+          [-9.50, 38.75], [-5.60, 36.05], [0.20, 39.50], [3.20, 42.30], [5.40, 43.30],
+          [9.00, 44.40], [12.35, 45.45], [14.00, 40.80], [18.00, 40.10], [23.70, 37.90],
+          [28.90, 41.00], [35.00, 45.00], [35.00, 58.00], [8.50, 57.50], [4.30, 52.10]
+        ]]
+      }
+    },
+    // Great Britain & Ireland
+    {
+      type: 'Feature',
+      properties: { kind: 'land', name: 'UK & Ireland' },
+      geometry: {
+        type: 'Polygon',
+        coordinates: [[
+          [-10.50, 51.50], [-6.00, 50.10], [1.75, 51.25], [1.75, 53.00], [-3.00, 55.00],
+          [-6.20, 58.50], [-10.50, 55.00], [-10.50, 51.50]
+        ]]
+      }
+    },
+    // North & East Africa (leaving Strait of Gibraltar & Suez corridor navigable)
+    {
+      type: 'Feature',
+      properties: { kind: 'land', name: 'Africa North & East' },
+      geometry: {
+        type: 'Polygon',
+        coordinates: [[
+          [-17.50, 14.70], [-13.00, 27.50], [-5.80, 35.80], [10.00, 37.20], [25.00, 31.60],
+          [32.30, 31.25], [32.55, 29.95], [37.00, 22.00], [43.25, 12.60], [51.30, 11.80],
+          [49.00, 5.00], [40.00, -3.50], [35.00, -15.00], [20.00, -15.00], [10.00, 4.00],
+          [-17.50, 14.70]
+        ]]
+      }
+    },
+    // Mainland India & Deccan peninsula
+    {
+      type: 'Feature',
+      properties: { kind: 'land', name: 'India Mainland' },
+      geometry: {
+        type: 'Polygon',
+        coordinates: [[
+          [68.1, 23.7], [68.9, 22.4], [69.0, 22.1], [70.1, 20.9], [70.8, 20.7],
+          [72.6, 21.1], [72.7, 19.5], [72.82, 18.92], [73.0, 17.8], [73.3, 16.5],
+          [73.75, 15.4], [74.1, 14.8], [74.45, 13.9], [74.78, 12.92], [74.98, 12.45],
+          [75.35, 11.85], [75.75, 11.25], [75.95, 10.75], [76.22, 9.97], [76.38, 9.48],
+          [76.58, 8.88], [76.95, 8.48], [77.54, 8.08], [77.95, 8.35], [78.15, 8.80],
+          [78.90, 9.28], [79.40, 9.28], [79.85, 10.30], [79.85, 11.25], [79.83, 11.95],
+          [80.28, 13.08], [80.18, 14.50], [80.15, 15.50], [80.85, 15.85], [81.65, 16.50],
+          [82.30, 16.95], [83.22, 17.68], [84.15, 18.30], [84.90, 19.25], [85.82, 19.80],
+          [86.75, 20.45], [87.05, 21.45], [88.15, 21.65], [89.05, 21.75], [91.80, 22.25],
+          [91.50, 26.80], [84.00, 27.60], [77.00, 30.50], [70.50, 27.50], [68.1, 23.7]
+        ]]
+      }
+    },
+    // Sri Lanka
+    {
+      type: 'Feature',
+      properties: { kind: 'land', name: 'Sri Lanka' },
+      geometry: {
+        type: 'Polygon',
+        coordinates: [[
+          [79.70, 9.80], [80.25, 9.65], [81.25, 8.55], [81.85, 7.40], [81.75, 6.75],
+          [80.60, 5.92], [80.15, 6.10], [79.85, 6.95], [79.78, 8.05], [79.70, 9.80]
+        ]]
+      }
+    },
+    // Arabian Peninsula (UAE / Oman / Yemen / Saudi)
+    {
+      type: 'Feature',
+      properties: { kind: 'land', name: 'Arabian Peninsula' },
+      geometry: {
+        type: 'Polygon',
+        coordinates: [[
+          [51.50, 24.30], [54.40, 24.50], [55.15, 25.05], [56.25, 26.15], [56.45, 25.60],
+          [56.35, 24.80], [58.55, 23.62], [59.82, 22.55], [59.55, 21.50], [58.20, 20.20],
+          [57.65, 18.95], [55.30, 17.02], [54.05, 16.95], [52.20, 15.65], [49.15, 14.52],
+          [45.05, 12.75], [43.30, 12.65], [43.20, 13.80], [47.00, 22.00], [51.50, 24.30]
+        ]]
+      }
+    },
+    // Malay Peninsula & Mainland SE Asia
+    {
+      type: 'Feature',
+      properties: { kind: 'land', name: 'Malay Peninsula' },
+      geometry: {
+        type: 'Polygon',
+        coordinates: [[
+          [97.50, 16.80], [98.60, 12.00], [99.10, 9.50], [100.35, 5.40], [101.35, 2.95],
+          [103.50, 1.38], [104.20, 1.80], [103.80, 5.30], [102.30, 6.20], [100.50, 13.50],
+          [108.00, 16.00], [108.00, 22.50], [97.50, 22.50], [97.50, 16.80]
+        ]]
+      }
+    },
+    // Sumatra
+    {
+      type: 'Feature',
+      properties: { kind: 'land', name: 'Sumatra' },
+      geometry: {
+        type: 'Polygon',
+        coordinates: [[
+          [95.25, 5.60], [97.50, 3.60], [100.20, 1.50], [104.80, -2.30], [105.85, -5.85],
+          [103.50, -5.00], [99.80, -0.90], [96.20, 2.80], [95.25, 5.60]
+        ]]
+      }
+    }
+  ];
+
+  function allLandPolygons() {
+    return DEFAULT_LAND_POLYGONS.concat(getLandPolygons());
+  }
+
+  function isPointInLand(lat, lng) {
+    const lands = allLandPolygons();
+    const pt = turf.point([lng, lat]);
+    return lands.some(function(f) {
+      try { return turf.booleanPointInPolygon(pt, f); } catch (e) { return false; }
+    });
+  }
+
+  function segmentCrossesLand(a, b) {
+    const lands = allLandPolygons();
+    const line = turf.lineString([[a.lng, a.lat], [b.lng, b.lat]]);
+    const crosses = lands.some(function(f) {
+      try { return turf.booleanIntersects(line, f); } catch (e) { return false; }
+    });
+    if (crosses) return true;
+    // Also sample intermediate points along leg in case a polygon is small or narrow
+    const steps = 12;
+    for (let s = 1; s < steps; s++) {
+      const t = s / steps;
+      const lat = a.lat + (b.lat - a.lat) * t;
+      const lng = a.lng + (b.lng - a.lng) * t;
+      if (isPointInLand(lat, lng)) return true;
+    }
+    return false;
+  }
+
+  function isXteClearOfLand(wpA, wpB, xteNM) {
+    const lands = allLandPolygons();
+    if (!xteNM || lands.length === 0) return true;
+    try {
+      const line = turf.lineString([[wpA.lng, wpA.lat], [wpB.lng, wpB.lat]]);
+      const corridor = turf.buffer(line, xteNM, { units: 'nauticalmiles' });
+      return !lands.some(function(f) {
+        try { return turf.booleanIntersects(corridor, f); } catch (e) { return false; }
+      });
+    } catch (e) {
+      return true;
+    }
+  }
+
+  function computePenalizedLegCost(wpA, wpB, objective, vesselSpeedKnots, trafficWeight, weatherWeight) {
+    const base = computeCurrentLegCost(wpA, wpB, vesselSpeedKnots);
+    if (segmentCrossesLand(wpA, wpB)) return Infinity;
+
+    const trafficZones = getTrafficPolygons();
+    let trafficFactor = 0;
+    if (trafficZones.length > 0 && trafficWeight > 0) {
+      const line = turf.lineString([[wpA.lng, wpA.lat], [wpB.lng, wpB.lat]]);
+      trafficZones.forEach(function(zone) {
+        try {
+          if (turf.booleanIntersects(line, zone)) {
+            const density = Number((zone.properties && zone.properties.density) || 0.5);
+            trafficFactor += Math.max(0, Math.min(1, density));
+          }
+        } catch (e) {}
+      });
+    }
+
+    const currentStress = Math.abs(vesselSpeedKnots - base.groundSpeed) / Math.max(1, vesselSpeedKnots);
+
+    if (objective === 'distance') return base.distNM;
+    if (objective === 'fuel') return base.fuelIndex + trafficWeight * base.distNM * 50 * trafficFactor;
+    if (objective === 'time') return base.timeHours;
+
+    return base.timeHours +
+      trafficWeight * (base.distNM * 0.12 * trafficFactor) +
+      weatherWeight * (base.timeHours * currentStress * 1.5);
+  }
+
+  function solveAStarOnBox(startWp, endWp, minLat, maxLat, minLng, maxLng, gridSize, options) {
+    const cellLat = (maxLat - minLat) / gridSize;
+    const cellLng = (maxLng - minLng) / gridSize;
+
+    function toCell(lat, lng) {
+      return {
+        r: Math.max(0, Math.min(gridSize - 1, Math.floor((lat - minLat) / cellLat))),
+        c: Math.max(0, Math.min(gridSize - 1, Math.floor((lng - minLng) / cellLng)))
+      };
+    }
+    function toPoint(r, c) {
+      return {
+        lat: minLat + (r + 0.5) * cellLat,
+        lng: minLng + (c + 0.5) * cellLng,
+        legType: options.defaultMode,
+        xtePort: options.defaultXte,
+        xteStbd: options.defaultXte
+      };
+    }
+
+    const blocked = Array.from({ length: gridSize }, function(_, r) {
+      return Array.from({ length: gridSize }, function(_, c) {
+        const p = toPoint(r, c);
+        return isPointInLand(p.lat, p.lng);
+      });
+    });
+
+    function nearestSeaCell(wp) {
+      const base = toCell(wp.lat, wp.lng);
+      if (!blocked[base.r][base.c]) return base;
+      let best = base;
+      let bestDist = Infinity;
+      for (let r = 0; r < gridSize; r++) {
+        for (let c = 0; c < gridSize; c++) {
+          if (!blocked[r][c]) {
+            const p = toPoint(r, c);
+            const d = Math.hypot(p.lat - wp.lat, p.lng - wp.lng);
+            if (d < bestDist) {
+              bestDist = d;
+              best = { r: r, c: c };
+            }
+          }
+        }
+      }
+      return best;
+    }
+
+    const start = nearestSeaCell(startWp);
+    const goal = nearestSeaCell(endWp);
+    blocked[start.r][start.c] = false;
+    blocked[goal.r][goal.c] = false;
+    const key = function(r, c) { return r + ',' + c; };
+
+    const open = [{ r: start.r, c: start.c, f: 0 }];
+    const cameFrom = new Map();
+    const gScore = new Map([[key(start.r, start.c), 0]]);
+    const dirs = [[-1,0],[1,0],[0,-1],[0,1],[-1,-1],[-1,1],[1,-1],[1,1]];
+
+    while (open.length > 0) {
+      open.sort(function(a, b) { return a.f - b.f; });
+      const curr = open.shift();
+      const cKey = key(curr.r, curr.c);
+
+      if (curr.r === goal.r && curr.c === goal.c) {
+        const seaChain = [];
+        let trace = cKey;
+        while (trace) {
+          const parts = trace.split(',').map(Number);
+          seaChain.push(toPoint(parts[0], parts[1]));
+          trace = cameFrom.get(trace);
+        }
+        seaChain.reverse();
+
+        const smoothedSea = [seaChain[0]];
+        let i = 0;
+        while (i < seaChain.length - 1) {
+          let farthest = i + 1;
+          for (let j = seaChain.length - 1; j > i + 1; j--) {
+            if (!segmentCrossesLand(seaChain[i], seaChain[j])) {
+              const directCost = computePenalizedLegCost(seaChain[i], seaChain[j], options.objective, options.vesselSpeed, options.trafficWeight, options.weatherWeight);
+              let chainCost = 0;
+              for (let m = i; m < j; m++) {
+                chainCost += computePenalizedLegCost(seaChain[m], seaChain[m + 1], options.objective, options.vesselSpeed, options.trafficWeight, options.weatherWeight);
+              }
+              if (isFinite(directCost) && directCost <= chainCost * 1.02) {
+                farthest = j;
+                break;
+              }
+            }
+          }
+          smoothedSea.push(seaChain[farthest]);
+          i = farthest;
+        }
+
+        const fullRoute = [startWp];
+        smoothedSea.forEach(function(pt) {
+          const dStart = turf.distance(turf.point([startWp.lng, startWp.lat]), turf.point([pt.lng, pt.lat]), { units: 'nauticalmiles' });
+          const dEnd = turf.distance(turf.point([endWp.lng, endWp.lat]), turf.point([pt.lng, pt.lat]), { units: 'nauticalmiles' });
+          if (dStart > 4 && dEnd > 4) {
+            fullRoute.push(pt);
+          }
+        });
+        fullRoute.push(endWp);
+        return fullRoute;
+      }
+
+      const currPt = toPoint(curr.r, curr.c);
+
+      for (let d = 0; d < dirs.length; d++) {
+        const nr = curr.r + dirs[d][0];
+        const nc = curr.c + dirs[d][1];
+        if (nr < 0 || nr >= gridSize || nc < 0 || nc >= gridSize || blocked[nr][nc]) continue;
+
+        const nextPt = toPoint(nr, nc);
+        const edgeCost = computePenalizedLegCost(currPt, nextPt, options.objective, options.vesselSpeed, options.trafficWeight, options.weatherWeight);
+        if (!isFinite(edgeCost)) continue;
+
+        const nKey = key(nr, nc);
+        const tentativeG = (gScore.get(cKey) ?? Infinity) + edgeCost;
+        if (tentativeG < (gScore.get(nKey) ?? Infinity)) {
+          cameFrom.set(nKey, cKey);
+          gScore.set(nKey, tentativeG);
+          const goalPt = toPoint(goal.r, goal.c);
+          const remDist = turf.distance(turf.point([nextPt.lng, nextPt.lat]), turf.point([goalPt.lng, goalPt.lat]), { units: 'nauticalmiles' });
+          const h = options.objective === 'distance' ? remDist : (remDist / (options.vesselSpeed + 2.5));
+          open.push({ r: nr, c: nc, f: tentativeG + h });
+        }
+      }
+    }
+
+    return null;
+  }
+
+  function computeOptimalLegPath(startWp, endWp, options) {
+    const directDist = turf.distance(turf.point([startWp.lng, startWp.lat]), turf.point([endWp.lng, endWp.lat]), { units: 'nauticalmiles' });
+
+    // Multi-resolution Tier 1 (regional/long-haul) + Tier 2 (high-res local refinement per sub-leg)
+    if (directDist > 1800) {
+      const coarsePad = 12.0;
+      const coarseMinLat = Math.max(-70, Math.min(startWp.lat, endWp.lat) - coarsePad);
+      const coarseMaxLat = Math.min(70, Math.max(startWp.lat, endWp.lat) + coarsePad);
+      const coarseMinLng = Math.max(-180, Math.min(startWp.lng, endWp.lng) - coarsePad);
+      const coarseMaxLng = Math.min(180, Math.max(startWp.lng, endWp.lng) + coarsePad);
+
+      const coarsePath = solveAStarOnBox(startWp, endWp, coarseMinLat, coarseMaxLat, coarseMinLng, coarseMaxLng, 34, options);
+      if (coarsePath && coarsePath.length >= 2) {
+        const refined = [coarsePath[0]];
+        for (let k = 0; k < coarsePath.length - 1; k++) {
+          const a = coarsePath[k];
+          const b = coarsePath[k + 1];
+          const subPad = 3.5;
+          const fineSub = solveAStarOnBox(
+            a, b,
+            Math.max(-70, Math.min(a.lat, b.lat) - subPad),
+            Math.min(70, Math.max(a.lat, b.lat) + subPad),
+            Math.max(-180, Math.min(a.lng, b.lng) - subPad),
+            Math.min(180, Math.max(a.lng, b.lng) + subPad),
+            24,
+            options
+          );
+          if (fineSub && fineSub.length >= 2) {
+            for (let m = 1; m < fineSub.length; m++) refined.push(fineSub[m]);
+          } else {
+            refined.push(b);
+          }
+        }
+        return refined;
+      }
+    }
+
+    const gridSize = directDist > 700 ? 44 : 36;
+    const padDeg = Math.max(1.2, Math.min(8.5, (directDist / 100) * 0.65));
+
+    const res = solveAStarOnBox(
+      startWp, endWp,
+      Math.max(-70, Math.min(startWp.lat, endWp.lat) - padDeg),
+      Math.min(70, Math.max(startWp.lat, endWp.lat) + padDeg),
+      Math.max(-180, Math.min(startWp.lng, endWp.lng) - padDeg),
+      Math.min(180, Math.max(startWp.lng, endWp.lng) + padDeg),
+      gridSize,
+      options
+    );
+    return res || [startWp, endWp];
+  }
+
+  function autoSelectLegModes(wps) {
+    return wps.map(function(wp, idx) {
+      if (idx === 0) return wp;
+      const prev = wps[idx - 1];
+      const fromPt = turf.point([prev.lng, prev.lat]);
+      const toPt = turf.point([wp.lng, wp.lat]);
+      const rlDist = turf.rhumbDistance(fromPt, toPt, { units: 'nauticalmiles' });
+      const gcDist = turf.distance(fromPt, toPt, { units: 'nauticalmiles' });
+      const savingsPct = rlDist > 0 ? ((rlDist - gcDist) / rlDist) * 100 : 0;
+      return Object.assign({}, wp, {
+        legType: (rlDist >= 120 && savingsPct >= 1.2) ? 'GC' : 'RL'
+      });
+    });
+  }
+
+  function optimizeWaypointOrder2Opt(wps, options) {
+    if (wps.length < 4) return wps.slice();
+    function routeScore(list) {
+      let sum = 0;
+      for (let i = 0; i < list.length - 1; i++) {
+        const c = computePenalizedLegCost(list[i], list[i + 1], options.objective, options.vesselSpeed, options.trafficWeight, options.weatherWeight);
+        sum += isFinite(c) ? c : 1e6;
+      }
+      return sum;
+    }
+
+    let best = wps.slice();
+    let bestCost = routeScore(best);
+    let improved = true;
+
+    while (improved) {
+      improved = false;
+      for (let i = 1; i < best.length - 2; i++) {
+        for (let k = i + 1; k < best.length - 1; k++) {
+          const candidate = best.slice();
+          const reversed = candidate.slice(i, k + 1).reverse();
+          Array.prototype.splice.apply(candidate, [i, k - i + 1].concat(reversed));
+          const c = routeScore(candidate);
+          if (c < bestCost - 1e-6) {
+            best = candidate;
+            bestCost = c;
+            improved = true;
+          }
+        }
+      }
+    }
+    return best;
+  }
+
+  function getOptimizerOptions() {
+    return {
+      objective: document.getElementById('opt-objective').value,
+      vesselSpeed: parseFloat(document.getElementById('vessel-speed').value) || 14,
+      trafficWeight: parseFloat(document.getElementById('weight-traffic').value) || 0,
+      weatherWeight: parseFloat(document.getElementById('weight-weather').value) || 0,
+      defaultMode: document.getElementById('default-mode').value,
+      defaultXte: parseFloat(document.getElementById('default-xte').value) || 0.5
+    };
+  }
+
+
+  function toggleAlgoFields() {
+    const algo = document.getElementById('opt-algo').value;
+    const isDirect = algo === 'direct';
+    const isDp3d = algo === 'dp3d';
+    ['direct-n-wrap', 'direct-eta-wrap', 'direct-evals-wrap', 'direct-srange-wrap'].forEach(function(id) {
+      const el = document.getElementById(id);
+      if (!el) return;
+      if (id === 'direct-srange-wrap' || id === 'direct-eta-wrap') {
+        el.style.display = (isDirect || isDp3d) ? 'flex' : 'none';
+      } else {
+        el.style.display = isDirect ? 'flex' : 'none';
+      }
+    });
+  }
+
+  // =========================================================================
+  // MARITIME PHYSICS, ANTIMERIDIAN & NAVIGATIONAL GEOMETRY HELPERS
+  // =========================================================================
+  function normalizeLng(lng) {
+    return ((((lng + 180) % 360) + 360) % 360) - 180;
+  }
+
+  // Unwrap destination longitude relative to origin so trans-Pacific legs take shortest arc
+  function unwrapLngNear(refLng, targetLng) {
+    let diff = targetLng - refLng;
+    while (diff > 180) diff -= 360;
+    while (diff < -180) diff += 360;
+    return refLng + diff;
+  }
+
+  // Barrass empirical hydrodynamic squat formula (meters)
+  // Open-water regime: squat = Cb * V^2 / 100; confined/coastal: Cb * V^2 / 50
+  function estimateDynamicSquat(speedKnots, draftMeters, isConfined) {
+    const cb = draftMeters > 14 ? 0.82 : (draftMeters > 10 ? 0.72 : 0.62);
+    const divisor = isConfined ? 50.0 : 100.0;
+    return (cb * Math.pow(speedKnots, 2)) / divisor;
+  }
+
+  // Fuel consumption in metric tons/hour (cubic propeller law + weather/current resistance)
+  function estimateFuelTonsPerHour(speedKnots, draftMeters, stressRatio) {
+    const refSpeed = 14.0;
+    const baseDailyTons = 18.0 + (draftMeters * 1.45);
+    const baseHourlyTons = baseDailyTons / 24.0;
+    const speedFactor = Math.pow(Math.max(1, speedKnots) / refSpeed, 3);
+    const weatherAddedResistance = 1.0 + Math.min(0.45, stressRatio * 0.35);
+    return baseHourlyTons * speedFactor * weatherAddedResistance;
+  }
+
+  // Prevent 8-connected diagonal corner-cutting across narrow peninsulas/islands
+  function isGridStepValid(r0, c0, r1, c1, blocked, toPoint) {
+    if (blocked[r1][c1]) return false;
+    if (r0 !== r1 && c0 !== c1) {
+      if (blocked[r0][c1] || blocked[r1][c0]) return false;
+    }
+    return !segmentCrossesLand(toPoint(r0, c0), toPoint(r1, c1));
+  }
+
+  // =========================================================================
+  // 1. LAZY THETA* (Any-Angle Grid Pathfinding with Wide Peninsula Bounds,
+  //    Min-Heap Open Set, Supercover Grid LOS, and Harbor Sea-Snapping)
+  // =========================================================================
+  class MinHeap {
+    constructor() { this.data = []; }
+    get size() { return this.data.length; }
+    push(node) {
+      this.data.push(node);
+      let i = this.data.length - 1;
+      while (i > 0) {
+        const p = (i - 1) >> 1;
+        if (this.data[i].f >= this.data[p].f) break;
+        const tmp = this.data[i]; this.data[i] = this.data[p]; this.data[p] = tmp;
+        i = p;
+      }
+    }
+    pop() {
+      if (this.data.length === 0) return null;
+      const top = this.data[0];
+      const end = this.data.pop();
+      if (this.data.length > 0) {
+        this.data[0] = end;
+        let i = 0;
+        const n = this.data.length;
+        while (true) {
+          let smallest = i;
+          const l = (i << 1) + 1;
+          const r = l + 1;
+          if (l < n && this.data[l].f < this.data[smallest].f) smallest = l;
+          if (r < n && this.data[r].f < this.data[smallest].f) smallest = r;
+          if (smallest === i) break;
+          const tmp = this.data[i]; this.data[i] = this.data[smallest]; this.data[smallest] = tmp;
+          i = smallest;
+        }
+      }
+      return top;
+    }
+  }
+
+  function solveLazyThetaStarOnBox(startWp, endWp, minLat, maxLat, minLng, maxLng, stepDeg, options) {
+    const clearanceNM = parseFloat(document.getElementById('coast-clearance').value) || 0;
+    const rows = Math.max(8, Math.ceil((maxLat - minLat) / stepDeg) + 1);
+    const cols = Math.max(8, Math.ceil((maxLng - minLng) / stepDeg) + 1);
+
+    // Precompute bounding boxes for fast polygon rejection
+    const landFeatures = allLandPolygons().map(function(poly) {
+      let bbox = null;
+      try { bbox = turf.bbox(poly); } catch (e) {}
+      return { poly: poly, bbox: bbox };
+    });
+
+    function rawPointInLand(lat, lng) {
+      const nLng = normalizeLng(lng);
+      const pt = turf.point([nLng, lat]);
+      for (let i = 0; i < landFeatures.length; i++) {
+        const item = landFeatures[i];
+        if (item.bbox && (nLng < item.bbox[0] || nLng > item.bbox[2] || lat < item.bbox[1] || lat > item.bbox[3])) {
+          continue;
+        }
+        try {
+          if (turf.booleanPointInPolygon(pt, item.poly)) return true;
+        } catch (e) {}
+      }
+      return false;
+    }
+
+    function toLat(r) { return minLat + r * stepDeg; }
+    function toLng(c) { return minLng + c * stepDeg; }
+    function toCell(lat, lng) {
+      return {
+        r: Math.max(0, Math.min(rows - 1, Math.round((lat - minLat) / stepDeg))),
+        c: Math.max(0, Math.min(cols - 1, Math.round((lng - minLng) / stepDeg)))
+      };
+    }
+    function toPoint(r, c) {
+      return {
+        lat: toLat(r),
+        lng: toLng(c),
+        legType: options.defaultMode,
+        xtePort: options.defaultXte,
+        xteStbd: options.defaultXte,
+        speed: options.vesselSpeed
+      };
+    }
+
+    // 1. Rasterize land & apply coast clearance dilation buffer in grid cells
+    const totalCells = rows * cols;
+    const rawLand = new Uint8Array(totalCells);
+    for (let r = 0; r < rows; r++) {
+      const lat = toLat(r);
+      for (let c = 0; c < cols; c++) {
+        if (rawPointInLand(lat, toLng(c))) {
+          rawLand[r * cols + c] = 1;
+        }
+      }
+    }
+
+    const bufferCells = Math.max(0, Math.round(clearanceNM / (stepDeg * 60)));
+    const blocked = new Uint8Array(rawLand);
+    if (bufferCells > 0) {
+      for (let r = 0; r < rows; r++) {
+        for (let c = 0; c < cols; c++) {
+          if (!rawLand[r * cols + c]) continue;
+          for (let dr = -bufferCells; dr <= bufferCells; dr++) {
+            for (let dc = -bufferCells; dc <= bufferCells; dc++) {
+              if (dr * dr + dc * dc > bufferCells * bufferCells) continue;
+              const nr = r + dr;
+              const nc = c + dc;
+              if (nr >= 0 && nr < rows && nc >= 0 && nc < cols) {
+                blocked[nr * cols + nc] = 1;
+              }
+            }
+          }
+        }
+      }
+    }
+
+    function isCellBlocked(r, c) {
+      return r < 0 || r >= rows || c < 0 || c >= cols || blocked[r * cols + c] === 1;
+    }
+
+    // 2. Basin-safe radial sea-cell snapping so ports inside harbor masks don't fail
+    function nearestSeaCell(wp) {
+      const base = toCell(wp.lat, wp.lng);
+      if (!isCellBlocked(base.r, base.c)) return base;
+      const maxRad = Math.max(rows, cols);
+      for (let rad = 1; rad <= maxRad; rad++) {
+        let best = null;
+        let bestDist = Infinity;
+        for (let dr = -rad; dr <= rad; dr++) {
+          for (let dc = -rad; dc <= rad; dc++) {
+            if (Math.abs(dr) !== rad && Math.abs(dc) !== rad) continue;
+            const nr = base.r + dr;
+            const nc = base.c + dc;
+            if (!isCellBlocked(nr, nc)) {
+              const d = dr * dr + dc * dc;
+              if (d < bestDist) {
+                bestDist = d;
+                best = { r: nr, c: nc };
+              }
+            }
+          }
+        }
+        if (best) return best;
+      }
+      return null;
+    }
+
+    const start = nearestSeaCell(startWp);
+    const goal = nearestSeaCell(endWp);
+    if (!start || !goal) return null;
+
+    // 3. Supercover Bresenham + vector land polygon check so shortcuts never clip capes/islands
+    function hasLineOfSight(r0, c0, r1, c1) {
+      let dr = Math.abs(r1 - r0);
+      let dc = Math.abs(c1 - c0);
+      let r = r0;
+      let c = c0;
+      let n = 1 + dr + dc;
+      const rInc = r1 > r0 ? 1 : -1;
+      const cInc = c1 > c0 ? 1 : -1;
+      let error = dr - dc;
+      dr *= 2;
+      dc *= 2;
+
+      for (; n > 0; --n) {
+        if (isCellBlocked(r, c)) return false;
+        if (error > 0) {
+          r += rInc;
+          error -= dc;
+        } else if (error < 0) {
+          c += cInc;
+          error += dr;
+        } else {
+          if (isCellBlocked(r + rInc, c) || isCellBlocked(r, c + cInc)) return false;
+          r += rInc;
+          c += cInc;
+          error += dr - dc;
+          --n;
+        }
+      }
+      const ptA = toPoint(r0, c0);
+      const ptB = toPoint(r1, c1);
+      return !segmentCrossesLand(
+        { lat: ptA.lat, lng: normalizeLng(ptA.lng) },
+        { lat: ptB.lat, lng: normalizeLng(ptB.lng) }
+      );
+    }
+
+    const goalPt = toPoint(goal.r, goal.c);
+    const goalNormLng = normalizeLng(goalPt.lng);
+
+    function edgeCostFn(ptA, ptB) {
+      const aNorm = Object.assign({}, ptA, { lng: normalizeLng(ptA.lng) });
+      const bNorm = Object.assign({}, ptB, { lng: normalizeLng(ptB.lng) });
+      return computePenalizedLegCost(
+        aNorm, bNorm,
+        options.objective, options.vesselSpeed,
+        options.trafficWeight, options.weatherWeight
+      );
+    }
+
+    // 4. Lazy Theta* search (Nash et al., 2010)
+    const gScore = new Float64Array(totalCells).fill(Infinity);
+    const parent = new Int32Array(totalCells).fill(-1);
+    const closed = new Uint8Array(totalCells);
+
+    const startIdx = start.r * cols + start.c;
+    const goalIdx = goal.r * cols + goal.c;
+
+    gScore[startIdx] = 0;
+    parent[startIdx] = startIdx;
+
+    const open = new MinHeap();
+    const startPt = toPoint(start.r, start.c);
+    const initDist = turf.distance(
+      turf.point([normalizeLng(startPt.lng), startPt.lat]),
+      turf.point([goalNormLng, goalPt.lat]),
+      { units: 'nauticalmiles' }
+    );
+    open.push({
+      idx: startIdx,
+      f: options.objective === 'distance' ? initDist : (initDist / (options.vesselSpeed + 2.5))
+    });
+
+    const DIRS = [
+      [-1, 0], [1, 0], [0, -1], [0, 1],
+      [-1, -1], [-1, 1], [1, -1], [1, 1]
+    ];
+
+    while (open.size > 0) {
+      const current = open.pop();
+      const s = current.idx;
+      if (closed[s]) continue;
+
+      const sr = (s / cols) | 0;
+      const sc = s % cols;
+      const sPt = toPoint(sr, sc);
+
+      // Lazy visibility check upon node expansion (SetVertex)
+      const p = parent[s];
+      const pr = (p / cols) | 0;
+      const pc = p % cols;
+
+      if (!hasLineOfSight(pr, pc, sr, sc)) {
+        let bestG = Infinity;
+        let bestParent = -1;
+        for (let d = 0; d < DIRS.length; d++) {
+          const nr = sr + DIRS[d][0];
+          const nc = sc + DIRS[d][1];
+          if (isCellBlocked(nr, nc)) continue;
+          if (DIRS[d][0] !== 0 && DIRS[d][1] !== 0 && (isCellBlocked(sr + DIRS[d][0], sc) || isCellBlocked(sr, sc + DIRS[d][1]))) {
+            continue;
+          }
+          const nIdx = nr * cols + nc;
+          if (closed[nIdx]) {
+            const candG = gScore[nIdx] + edgeCostFn(toPoint(nr, nc), sPt);
+            if (candG < bestG) {
+              bestG = candG;
+              bestParent = nIdx;
+            }
+          }
+        }
+        if (bestParent === -1) continue;
+        gScore[s] = bestG;
+        parent[s] = bestParent;
+      }
+
+      closed[s] = 1;
+      if (s === goalIdx) break;
+
+      const sp = parent[s];
+      const spr = (sp / cols) | 0;
+      const spc = sp % cols;
+      const spPt = toPoint(spr, spc);
+
+      for (let d = 0; d < DIRS.length; d++) {
+        const dr = DIRS[d][0];
+        const dc = DIRS[d][1];
+        const nr = sr + dr;
+        const nc = sc + dc;
+        if (isCellBlocked(nr, nc)) continue;
+        if (dr !== 0 && dc !== 0 && (isCellBlocked(sr + dr, sc) || isCellBlocked(sr, sc + dc))) {
+          continue; // Prevent diagonal corner-cutting leakage
+        }
+
+        const nIdx = nr * cols + nc;
+        if (closed[nIdx]) continue;
+
+        const nPt = toPoint(nr, nc);
+        // Optimistically connect neighbor directly to parent(s) (Path 2)
+        const cPath2 = gScore[sp] + edgeCostFn(spPt, nPt);
+        const cPath1 = gScore[s] + edgeCostFn(sPt, nPt);
+
+        let chosenG = cPath1;
+        let chosenParent = s;
+        if (isFinite(cPath2) && cPath2 <= cPath1 * 1.01) {
+          chosenG = cPath2;
+          chosenParent = sp;
+        }
+
+        if (chosenG < gScore[nIdx]) {
+          gScore[nIdx] = chosenG;
+          parent[nIdx] = chosenParent;
+          const remDist = turf.distance(
+            turf.point([normalizeLng(nPt.lng), nPt.lat]),
+            turf.point([goalNormLng, goalPt.lat]),
+            { units: 'nauticalmiles' }
+          );
+          const h = options.objective === 'distance' ? remDist : (remDist / (options.vesselSpeed + 2.5));
+          open.push({ idx: nIdx, f: chosenG + h });
+        }
+      }
+    }
+
+    if (parent[goalIdx] === -1) return null;
+
+    // 5. Reconstruct waypoints & attach exact harbor endpoints
+    const chain = [];
+    let curr = goalIdx;
+    let guard = 0;
+    while (curr !== startIdx && guard < totalCells) {
+      guard++;
+      chain.push(toPoint((curr / cols) | 0, curr % cols));
+      curr = parent[curr];
+    }
+    chain.push(toPoint(start.r, start.c));
+    chain.reverse();
+
+    const full = [startWp];
+    chain.forEach(function(pt) {
+      const dStart = turf.distance(
+        turf.point([normalizeLng(startWp.lng), startWp.lat]),
+        turf.point([normalizeLng(pt.lng), pt.lat]),
+        { units: 'nauticalmiles' }
+      );
+      const dEnd = turf.distance(
+        turf.point([normalizeLng(endWp.lng), endWp.lat]),
+        turf.point([normalizeLng(pt.lng), pt.lat]),
+        { units: 'nauticalmiles' }
+      );
+      if (dStart > 3 && dEnd > 3) full.push(pt);
+    });
+    full.push(endWp);
+    return full;
+  }
+
+  function runLazyThetaStarRouting(portA, portB, opts) {
+    skeletonLayer.clearLayers();
+    const destLng = unwrapLngNear(portA.lng, portB.lng);
+    const endAdj = Object.assign({}, portB, { lng: destLng });
+    const directDist = turf.distance(
+      turf.point([normalizeLng(portA.lng), portA.lat]),
+      turf.point([normalizeLng(portB.lng), portB.lat]),
+      { units: 'nauticalmiles' }
+    );
+
+    const padDeg = Math.max(4.5, Math.min(16.0, (directDist / 100) * 0.85));
+    let minLat = Math.max(-72, Math.min(portA.lat, endAdj.lat) - padDeg);
+    let maxLat = Math.min(72, Math.max(portA.lat, endAdj.lat) + padDeg);
+    let minLng = Math.min(portA.lng, endAdj.lng) - padDeg;
+    let maxLng = Math.max(portA.lng, endAdj.lng) + padDeg;
+
+    // Ensure Arabian Sea <-> Bay of Bengal routes extend south past Sri Lanka (~3.5°N)
+    const normA = normalizeLng(portA.lng);
+    const normB = normalizeLng(portB.lng);
+    if (
+      portA.lat > 5 && portA.lat < 26 &&
+      portB.lat > 5 && portB.lat < 26 &&
+      ((normA < 78.5 && normB > 79.0) || (normA > 79.0 && normB < 78.5))
+    ) {
+      minLat = Math.min(minLat, 3.5);
+    }
+
+    const spanDeg = Math.max(maxLat - minLat, maxLng - minLng);
+    const stepDeg = Math.max(0.14, Math.min(0.45, spanDeg / 65));
+
+    let path = solveLazyThetaStarOnBox(portA, endAdj, minLat, maxLat, minLng, maxLng, stepDeg, opts);
+
+    // Fallback: widen bounding box further south if narrow corridor was blocked
+    if (!path || path.length < 2) {
+      path = solveLazyThetaStarOnBox(
+        portA, endAdj,
+        Math.max(-75, minLat - 8.0),
+        Math.min(75, maxLat + 5.0),
+        minLng - 6.0,
+        maxLng + 6.0,
+        stepDeg * 1.15,
+        opts
+      ) || [portA, endAdj];
+    }
+
+    return path.map(function(p) {
+      return Object.assign({}, p, { lng: normalizeLng(p.lng) });
+    });
+  }
+
+  // =========================================================================
+  // 2. HYBRID VORONOI-VISIBILITY (VV) SKELETON ROUTER
+  // =========================================================================
+  function runVoronoiVisibilityRouting(portA, portB, opts) {
+    skeletonLayer.clearLayers();
+    const clearanceNM = Math.max(0.5, parseFloat(document.getElementById('coast-clearance').value) || 3.0);
+    const destLng = unwrapLngNear(portA.lng, portB.lng);
+    const endAdj = Object.assign({}, portB, { lng: destLng });
+
+    const directDist = turf.distance(turf.point([normalizeLng(portA.lng), portA.lat]), turf.point([normalizeLng(portB.lng), portB.lat]), { units: 'nauticalmiles' });
+    const pad = Math.max(3.5, Math.min(15.0, (directDist / 100) * 0.85));
+    const bbox = [
+      Math.min(portA.lng, endAdj.lng) - pad,
+      Math.max(-72, Math.min(portA.lat, endAdj.lat) - pad),
+      Math.max(portA.lng, endAdj.lng) + pad,
+      Math.min(72, Math.max(portA.lat, endAdj.lat) + pad)
+    ];
+
+    const expandedLands = allLandPolygons().map(function(poly) {
+      try {
+        return turf.buffer(poly, clearanceNM, { units: 'nauticalmiles' }) || poly;
+      } catch (e) { return poly; }
+    });
+
+    function isSafePoint(lat, lng) {
+      const pt = turf.point([normalizeLng(lng), lat]);
+      return !expandedLands.some(function(f) {
+        try { return turf.booleanPointInPolygon(pt, f); } catch (e) { return false; }
+      });
+    }
+
+    function isSafeEdge(a, b) {
+      const line = turf.lineString([[normalizeLng(a.lng), a.lat], [normalizeLng(b.lng), b.lat]]);
+      const hit = expandedLands.some(function(f) {
+        try { return turf.booleanIntersects(line, f); } catch (e) { return false; }
+      });
+      if (hit) return false;
+      const steps = 14;
+      for (let s = 1; s < steps; s++) {
+        const t = s / steps;
+        if (!isSafePoint(a.lat + (b.lat - a.lat) * t, a.lng + (b.lng - a.lng) * t)) return false;
+      }
+      return true;
+    }
+
+    const seedPoints = [];
+    expandedLands.forEach(function(poly) {
+      try {
+        const coords = turf.coordAll(poly);
+        for (let i = 0; i < coords.length; i += 2) {
+          const c = coords[i];
+          const uLng = unwrapLngNear(portA.lng, c[0]);
+          if (uLng >= bbox[0] && uLng <= bbox[2] && c[1] >= bbox[1] && c[1] <= bbox[3]) {
+            seedPoints.push(turf.point([uLng, c[1]]));
+          }
+        }
+      } catch (e) {}
+    });
+
+    const gridSteps = 6;
+    for (let r = 0; r <= gridSteps; r++) {
+      for (let c = 0; c <= gridSteps; c++) {
+        const sLat = bbox[1] + (bbox[3] - bbox[1]) * (r / gridSteps);
+        const sLng = bbox[0] + (bbox[2] - bbox[0]) * (c / gridSteps);
+        if (isSafePoint(sLat, sLng)) {
+          seedPoints.push(turf.point([sLng, sLat]));
+        }
+      }
+    }
+
+    const voronoiNodes = [
+      { id: 0, lat: portA.lat, lng: portA.lng, speed: opts.vesselSpeed, legType: opts.defaultMode, xtePort: opts.defaultXte, xteStbd: opts.defaultXte },
+      { id: 1, lat: endAdj.lat, lng: endAdj.lng, speed: opts.vesselSpeed, legType: opts.defaultMode, xtePort: opts.defaultXte, xteStbd: opts.defaultXte }
+    ];
+    const nodeMap = new Map();
+    const edges = [];
+
+    function getOrAddNode(lat, lng) {
+      const key = lat.toFixed(3) + ',' + lng.toFixed(3);
+      if (nodeMap.has(key)) return nodeMap.get(key);
+      const id = voronoiNodes.length;
+      voronoiNodes.push({
+        id: id, lat: lat, lng: lng,
+        speed: opts.vesselSpeed, legType: opts.defaultMode,
+        xtePort: opts.defaultXte, xteStbd: opts.defaultXte
+      });
+      nodeMap.set(key, id);
+      return id;
+    }
+
+    if (seedPoints.length >= 4) {
+      try {
+        const fc = turf.featureCollection(seedPoints);
+        const vor = turf.voronoi(fc, { bbox: bbox });
+        if (vor && vor.features) {
+          vor.features.forEach(function(cell) {
+            if (!cell || !cell.geometry) return;
+            const ring = cell.geometry.coordinates[0];
+            if (!ring) return;
+            for (let i = 0; i < ring.length - 1; i++) {
+              const p1 = { lat: ring[i][1], lng: ring[i][0] };
+              const p2 = { lat: ring[i + 1][1], lng: ring[i + 1][0] };
+              if (isSafePoint(p1.lat, p1.lng) && isSafePoint(p2.lat, p2.lng) && isSafeEdge(p1, p2)) {
+                const u = getOrAddNode(p1.lat, p1.lng);
+                const v = getOrAddNode(p2.lat, p2.lng);
+                if (u !== v) {
+                  edges.push([u, v]);
+                  L.polyline([[p1.lat, normalizeLng(p1.lng)], [p2.lat, normalizeLng(p2.lng)]], {
+                    color: '#38bdf8', weight: 1, opacity: 0.25, dashArray: '2, 4', interactive: false
+                  }).addTo(skeletonLayer);
+                }
+              }
+            }
+          });
+        }
+      } catch (e) {}
+    }
+
+    for (let i = 2; i < voronoiNodes.length; i++) {
+      if (isSafeEdge(voronoiNodes[0], voronoiNodes[i])) edges.push([0, i]);
+      if (isSafeEdge(voronoiNodes[1], voronoiNodes[i])) edges.push([1, i]);
+    }
+    if (isSafeEdge(voronoiNodes[0], voronoiNodes[1])) edges.push([0, 1]);
+
+    function dijkstraGraph(nodeList, edgeList) {
+      const adj = Array.from({ length: nodeList.length }, function() { return []; });
+      edgeList.forEach(function(e) {
+        const u = e[0], v = e[1];
+        const c1 = computePenalizedLegCost(nodeList[u], nodeList[v], opts.objective, opts.vesselSpeed, opts.trafficWeight, opts.weatherWeight);
+        const c2 = computePenalizedLegCost(nodeList[v], nodeList[u], opts.objective, opts.vesselSpeed, opts.trafficWeight, opts.weatherWeight);
+        if (isFinite(c1)) adj[u].push({ to: v, cost: c1 });
+        if (isFinite(c2)) adj[v].push({ to: u, cost: c2 });
+      });
+
+      const dist = Array(nodeList.length).fill(Infinity);
+      const prev = Array(nodeList.length).fill(-1);
+      const visited = Array(nodeList.length).fill(false);
+      dist[0] = 0;
+
+      for (let step = 0; step < nodeList.length; step++) {
+        let u = -1;
+        for (let i = 0; i < nodeList.length; i++) {
+          if (!visited[i] && (u === -1 || dist[i] < dist[u])) u = i;
+        }
+        if (u === -1 || dist[u] === Infinity) break;
+        if (u === 1) break;
+        visited[u] = true;
+
+        adj[u].forEach(function(edge) {
+          if (dist[u] + edge.cost < dist[edge.to]) {
+            dist[edge.to] = dist[u] + edge.cost;
+            prev[edge.to] = u;
+          }
+        });
+      }
+
+      if (dist[1] === Infinity) return null;
+      const pathNodes = [];
+      let curr = 1;
+      while (curr !== -1) {
+        pathNodes.push(nodeList[curr]);
+        curr = prev[curr];
+      }
+      return pathNodes.reverse();
+    }
+
+    let baselineWps = dijkstraGraph(voronoiNodes, edges);
+    if (!baselineWps || baselineWps.length < 2) {
+      return runLazyThetaStarRouting(portA, portB, opts);
+    }
+
+    const m = baselineWps.length;
+    const vvEdges = [];
+    for (let i = 0; i < m; i++) {
+      for (let j = i + 1; j < m; j++) {
+        if (isSafeEdge(baselineWps[i], baselineWps[j])) {
+          vvEdges.push([i, j]);
+          if (j > i + 1) {
+            L.polyline([[baselineWps[i].lat, normalizeLng(baselineWps[i].lng)], [baselineWps[j].lat, normalizeLng(baselineWps[j].lng)]], {
+              color: '#a855f7', weight: 1.2, opacity: 0.45, dashArray: '4, 3', interactive: false
+            }).addTo(skeletonLayer);
+          }
+        }
+      }
+    }
+
+    const vvFinal = dijkstraGraph(baselineWps, vvEdges) || baselineWps;
+    return vvFinal.map(function(p) {
+      return Object.assign({}, p, { lng: normalizeLng(p.lng) });
+    });
+  }
+
+  // =========================================================================
+  // 3. MODIFIED ISOCHRONE METHOD (Time-Stepped Wavefront + Land Bisection)
+  // =========================================================================
+  function runModifiedIsochroneRouting(portA, portB, opts) {
+    skeletonLayer.clearLayers();
+    const destLng = unwrapLngNear(portA.lng, portB.lng);
+    const endAdj = Object.assign({}, portB, { lng: destLng });
+    const startPt = turf.point([normalizeLng(portA.lng), portA.lat]);
+    const goalPt = turf.point([normalizeLng(endAdj.lng), endAdj.lat]);
+
+    const totalDirectNM = turf.distance(startPt, goalPt, { units: 'nauticalmiles' });
+    const stepHours = Math.max(1.5, Math.min(8.0, (totalDirectNM / Math.max(5, opts.vesselSpeed)) / 18));
+    const maxSteps = 45;
+    const numSectors = 36;
+
+    let frontier = [{
+      lat: portA.lat,
+      lng: portA.lng,
+      time: 0,
+      cost: 0,
+      parent: null
+    }];
+
+    let bestArrival = null;
+
+    for (let step = 0; step < maxSteps; step++) {
+      const sectorBuckets = new Map();
+
+      frontier.forEach(function(node) {
+        const nodePt = turf.point([normalizeLng(node.lng), node.lat]);
+        const remNM = turf.distance(nodePt, goalPt, { units: 'nauticalmiles' });
+
+        const maxReachNM = (opts.vesselSpeed + 2.5) * stepHours * 1.15;
+        if (remNM <= maxReachNM && !segmentCrossesLand(node, endAdj)) {
+          const finalLeg = computeCurrentLegCost(node, endAdj, opts.vesselSpeed);
+          const totalArrTime = node.time + finalLeg.timeHours;
+          if (!bestArrival || totalArrTime < bestArrival.time) {
+            bestArrival = {
+              lat: endAdj.lat,
+              lng: endAdj.lng,
+              time: totalArrTime,
+              parent: node
+            };
+          }
+        }
+
+        const brgToGoal = turf.bearing(nodePt, goalPt);
+
+        for (let offset = -105; offset <= 105; offset += 15) {
+          const heading = (brgToGoal + offset + 360) % 360;
+          const probe = turf.destination(nodePt, opts.vesselSpeed * stepHours, heading, { units: 'nauticalmiles' });
+          const rawCand = {
+            lat: probe.geometry.coordinates[1],
+            lng: unwrapLngNear(node.lng, probe.geometry.coordinates[0]),
+            legType: 'GC'
+          };
+          const legEval = computeCurrentLegCost(node, rawCand, opts.vesselSpeed);
+          let stepDist = legEval.groundSpeed * stepHours;
+
+          let validCand = null;
+          for (let b = 0; b < 4; b++) {
+            const dest = turf.destination(nodePt, stepDist, heading, { units: 'nauticalmiles' });
+            const cand = {
+              lat: dest.geometry.coordinates[1],
+              lng: unwrapLngNear(node.lng, dest.geometry.coordinates[0]),
+              legType: 'GC'
+            };
+            if (!isPointInLand(cand.lat, cand.lng) && !segmentCrossesLand(node, cand)) {
+              validCand = cand;
+              break;
+            }
+            stepDist *= 0.5;
+          }
+
+          if (!validCand) continue;
+
+          const candPt = turf.point([normalizeLng(validCand.lng), validCand.lat]);
+          const distGoalToCand = turf.distance(goalPt, candPt, { units: 'nauticalmiles' });
+          const brgFromGoal = turf.bearing(goalPt, candPt);
+          const sectorIdx = Math.floor(((brgFromGoal + 180) % 360) / (360 / numSectors));
+
+          const candTime = node.time + (stepDist / Math.max(1.5, legEval.groundSpeed));
+          const score = distGoalToCand + (opts.objective === 'time' ? candTime * 1.5 : 0);
+
+          const existing = sectorBuckets.get(sectorIdx);
+          if (!existing || score < existing.score) {
+            sectorBuckets.set(sectorIdx, {
+              lat: validCand.lat,
+              lng: validCand.lng,
+              time: candTime,
+              score: score,
+              parent: node
+            });
+          }
+        }
+      });
+
+      if (sectorBuckets.size === 0) break;
+      frontier = Array.from(sectorBuckets.values());
+
+      const waveCoords = frontier
+        .sort(function(a, b) {
+          return turf.bearing(goalPt, turf.point([normalizeLng(a.lng), a.lat])) -
+                 turf.bearing(goalPt, turf.point([normalizeLng(b.lng), b.lat]));
+        })
+        .map(function(pt) { return [pt.lat, normalizeLng(pt.lng)]; });
+
+      if (waveCoords.length >= 2) {
+        L.polyline(waveCoords, {
+          color: '#06b6d4', weight: 1, opacity: 0.35, dashArray: '2, 3', interactive: false
+        }).addTo(skeletonLayer);
+      }
+
+      if (bestArrival && step > 4) break;
+    }
+
+    if (!bestArrival) {
+      return runLazyThetaStarRouting(portA, portB, opts);
+    }
+
+    const rawChain = [];
+    let curr = bestArrival;
+    while (curr) {
+      rawChain.push({
+        lat: curr.lat,
+        lng: normalizeLng(curr.lng),
+        legType: 'GC',
+        xtePort: opts.defaultXte,
+        xteStbd: opts.defaultXte,
+        speed: opts.vesselSpeed
+      });
+      curr = curr.parent;
+    }
+    rawChain.reverse();
+
+    const smoothed = [rawChain[0]];
+    let i = 0;
+    while (i < rawChain.length - 1) {
+      let farthest = i + 1;
+      for (let j = rawChain.length - 1; j > i + 1; j--) {
+        if (!segmentCrossesLand(rawChain[i], rawChain[j])) {
+          farthest = j;
+          break;
+        }
+      }
+      smoothed.push(rawChain[farthest]);
+      i = farthest;
+    }
+    return smoothed;
+  }
+
+  // =========================================================================
+  // 4. 3D DYNAMIC PROGRAMMING (3DDP: Stage X, Cross-Track Y, Speed/Time Profile)
+  // =========================================================================
+  function run3DDynamicProgramming(portA, portB, opts) {
+    skeletonLayer.clearLayers();
+    const baseline = computeSeaBaselinePath(portA, portB, opts);
+    const baseLineGeo = turf.lineString(baseline.map(function(p) { return [normalizeLng(p.lng), p.lat]; }));
+    const totalBaseDist = turf.length(baseLineGeo, { units: 'nauticalmiles' });
+
+    const numStages = Math.max(5, Math.min(12, Math.ceil(totalBaseDist / 140)));
+    const latOffsets = [-2.5, -1.5, -0.75, 0, 0.75, 1.5, 2.5];
+    const speedDelta = Math.max(1.0, parseFloat(document.getElementById('direct-srange').value) || 3.0);
+    const vBase = opts.vesselSpeed;
+    const speedStates = [
+      Math.max(5, vBase - speedDelta),
+      Math.max(5, vBase - speedDelta * 0.5),
+      vBase,
+      Math.min(35, vBase + speedDelta * 0.5),
+      Math.min(35, vBase + speedDelta)
+    ];
+
+    const userTargetEta = parseFloat(document.getElementById('direct-eta').value) || 0;
+    const targetEta = userTargetEta > 0 ? userTargetEta : (totalBaseDist / Math.max(1, vBase));
+
+    const stages = [];
+    stages.push([{ lat: portA.lat, lng: portA.lng }]);
+
+    for (let s = 1; s < numStages; s++) {
+      const frac = s / numStages;
+      const centerPt = turf.along(baseLineGeo, totalBaseDist * frac, { units: 'nauticalmiles' }).geometry.coordinates;
+      const prevPt = turf.along(baseLineGeo, Math.max(0, totalBaseDist * (frac - 0.03)), { units: 'nauticalmiles' }).geometry.coordinates;
+      const nextPt = turf.along(baseLineGeo, Math.min(totalBaseDist, totalBaseDist * (frac + 0.03)), { units: 'nauticalmiles' }).geometry.coordinates;
+      const tangentBrg = turf.bearing(turf.point(prevPt), turf.point(nextPt));
+      const normalBrg = (tangentBrg + 90) % 360;
+
+      const stageNodes = [];
+      latOffsets.forEach(function(offDeg) {
+        const offsetNM = offDeg * 45.0;
+        const shifted = turf.destination(turf.point(centerPt), Math.abs(offsetNM), offsetNM >= 0 ? normalBrg : (normalBrg + 180) % 360, { units: 'nauticalmiles' });
+        const sLat = shifted.geometry.coordinates[1];
+        const sLng = shifted.geometry.coordinates[0];
+        if (!isPointInLand(sLat, sLng)) {
+          stageNodes.push({ lat: sLat, lng: sLng });
+          L.circleMarker([sLat, sLng], {
+            radius: 2.5, color: '#38bdf8', fillOpacity: 0.5, weight: 0, interactive: false
+          }).addTo(skeletonLayer);
+        }
+      });
+      if (stageNodes.length === 0) stageNodes.push({ lat: centerPt[1], lng: centerPt[0] });
+      stages.push(stageNodes);
+    }
+    stages.push([{ lat: portB.lat, lng: portB.lng }]);
+
+    const dp = stages.map(function(nodes) {
+      return nodes.map(function() {
+        return speedStates.map(function() {
+          return { cost: Infinity, time: 0, prevNode: -1, prevSpeed: -1 };
+        });
+      });
+    });
+
+    speedStates.forEach(function(_, spIdx) {
+      dp[0][0][spIdx] = { cost: 0, time: 0, prevNode: -1, prevSpeed: -1 };
+    });
+
+    for (let s = 0; s < stages.length - 1; s++) {
+      for (let i = 0; i < stages[s].length; i++) {
+        const nodeA = stages[s][i];
+        for (let spA = 0; spA < speedStates.length; spA++) {
+          const currState = dp[s][i][spA];
+          if (!isFinite(currState.cost)) continue;
+
+          for (let j = 0; j < stages[s + 1].length; j++) {
+            const nodeB = stages[s + 1][j];
+            if (segmentCrossesLand(nodeA, nodeB)) continue;
+
+            for (let spB = 0; spB < speedStates.length; spB++) {
+              const legSpeed = speedStates[spB];
+              const legEval = computeCurrentLegCost(nodeA, Object.assign({}, nodeB, { legType: 'GC' }), legSpeed);
+              const stress = Math.abs(legSpeed - legEval.groundSpeed) / Math.max(1, legSpeed);
+
+              let stepCost = legEval.fuelIndex * (1 + opts.weatherWeight * 0.4 * stress);
+              if (opts.objective === 'time') stepCost = legEval.timeHours * 1000;
+              else if (opts.objective === 'distance') stepCost = legEval.distNM * 1000;
+
+              const rpmJumpPenalty = Math.abs(spB - spA) * 15;
+              const newTime = currState.time + legEval.timeHours;
+              const newCost = currState.cost + stepCost + rpmJumpPenalty;
+
+              if (newCost < dp[s + 1][j][spB].cost) {
+                dp[s + 1][j][spB] = { cost: newCost, time: newTime, prevNode: i, prevSpeed: spA };
+              }
+            }
+          }
+        }
+      }
+    }
+
+    const lastStage = stages.length - 1;
+    let bestSp = 0;
+    let bestTerminalScore = Infinity;
+    speedStates.forEach(function(_, spIdx) {
+      const st = dp[lastStage][0][spIdx];
+      if (!isFinite(st.cost)) return;
+      const etaErr = Math.abs(st.time - targetEta);
+      const totalScore = st.cost + (opts.objective === 'fuel' ? etaErr * Math.pow(vBase, 3) * 0.85 : 0);
+      if (totalScore < bestTerminalScore) {
+        bestTerminalScore = totalScore;
+        bestSp = spIdx;
+      }
+    });
+
+    if (!isFinite(dp[lastStage][0][bestSp].cost)) {
+      return baseline;
+    }
+
+    const result = [];
+    let currNode = 0;
+    let currSp = bestSp;
+    for (let s = lastStage; s >= 0; s--) {
+      const pt = stages[s][currNode];
+      const st = dp[s][currNode][currSp];
+      result.push({
+        lat: pt.lat,
+        lng: pt.lng,
+        legType: 'GC',
+        xtePort: opts.defaultXte,
+        xteStbd: opts.defaultXte,
+        speed: speedStates[currSp]
+      });
+      currNode = st.prevNode;
+      currSp = st.prevSpeed;
+    }
+    return result.reverse();
+  }
+
+  function applyGlobalSpeed(val) {
+    const num = parseFloat(val) || 14;
+    waypoints.forEach(function(wp) { wp.speed = num; });
+    renderAll();
+  }
+
+  /**
+   * DIRECT (DIviding RECTangles) Weather Routing Algorithm
+   * Based on Jones, Perttunen & Stuckman (1993), Finkel (2003), and
+   * Larsson & Simonsen (2014) "DIRECT Weather Routing" (Chalmers Thesis X-14/300):
+   * - Decision space: N = 3n + 1 dimensions in unit hypercube [0, 1]^N
+   *   (n intermediate waypoint latitudes, n longitudes, and n + 1 leg speeds)
+   * - Trisects potentially optimal hyper-rectangles via Lipschitz lower-bound convex hull
+   * - Evaluates two-stage fuel objective (simpleFuel outside ETA window, complexFuel
+   *   with currents/weather inside ETA window) + exterior penalty g(x) <= 0 for land & ETA.
+   */
+  function computeSeaBaselinePath(portA, portB, opts) {
+    const distOpts = Object.assign({}, opts, { objective: 'distance' });
+    let path = computeOptimalLegPath(portA, portB, distOpts);
+    let hasLand = false;
+    for (let i = 0; i < path.length - 1; i++) {
+      if (segmentCrossesLand(path[i], path[i + 1])) {
+        hasLand = true;
+        break;
+      }
+    }
+    // If direct bounding box cut across a peninsula/island, expand search box southward/outward to find a sea passage
+    if (hasLand) {
+      const widePad = 14.0;
+      const seaPath = solveAStarOnBox(
+        portA, portB,
+        Math.max(-70, Math.min(portA.lat, portB.lat) - widePad),
+        Math.min(70, Math.max(portA.lat, portB.lat) + widePad * 0.5),
+        Math.max(-180, Math.min(portA.lng, portB.lng) - widePad * 0.6),
+        Math.min(180, Math.max(portA.lng, portB.lng) + widePad * 0.6),
+        42,
+        distOpts
+      );
+      if (seaPath && seaPath.length >= 2) {
+        let seaHasLand = false;
+        for (let j = 0; j < seaPath.length - 1; j++) {
+          if (segmentCrossesLand(seaPath[j], seaPath[j + 1])) {
+            seaHasLand = true;
+            break;
+          }
+        }
+        if (!seaHasLand) path = seaPath;
+      }
+    }
+    return path;
+  }
+
+  function runDirectWeatherRouting(portA, portB, opts) {
+    const n = Math.max(1, Math.min(8, parseInt(document.getElementById('direct-n').value, 10) || 4));
+    const maxEvals = Math.max(200, Math.min(25000, parseInt(document.getElementById('direct-evals').value, 10) || 2500));
+    const speedDelta = Math.max(0, parseFloat(document.getElementById('direct-srange').value) || 4);
+    const userTargetEta = parseFloat(document.getElementById('direct-eta').value) || 0;
+
+    // Pre-processing: compute sea-aware baseline path so search corridor stays over navigable water
+    const baselinePath = computeSeaBaselinePath(portA, portB, opts);
+    let baseDist = 0;
+    for (let i = 0; i < baselinePath.length - 1; i++) {
+      baseDist += turf.distance(
+        turf.point([baselinePath[i].lng, baselinePath[i].lat]),
+        turf.point([baselinePath[i + 1].lng, baselinePath[i + 1].lat]),
+        { units: 'nauticalmiles' }
+      );
+    }
+
+    const vAvg = opts.vesselSpeed;
+    const vMin = Math.max(4.0, vAvg - speedDelta);
+    const vMax = Math.min(40.0, vAvg + speedDelta);
+    const targetEta = userTargetEta > 0 ? userTargetEta : (baseDist / Math.max(1, vAvg));
+    const offTime = Math.max(2.0, targetEta * 0.05);
+
+    const baseLine = turf.lineString(baselinePath.map(function(p) { return [p.lng, p.lat]; }));
+    const corridorHalfDeg = Math.max(1.8, Math.min(8.0, (baseDist / 100) * 0.16));
+
+    const bounds = [];
+    const anchorPts = [];
+    for (let k = 1; k <= n; k++) {
+      const frac = k / (n + 1);
+      let pt;
+      try {
+        pt = turf.along(baseLine, baseDist * frac, { units: 'nauticalmiles' }).geometry.coordinates;
+      } catch (e) {
+        pt = [
+          portA.lng + (portB.lng - portA.lng) * frac,
+          portA.lat + (portB.lat - portA.lat) * frac
+        ];
+      }
+      anchorPts.push({ lng: pt[0], lat: pt[1] });
+    }
+
+    // Dimensions 0 .. n-1: intermediate waypoint latitudes centered on sea baseline
+    for (let k = 0; k < n; k++) {
+      bounds.push([
+        Math.max(-72, anchorPts[k].lat - corridorHalfDeg),
+        Math.min(72, anchorPts[k].lat + corridorHalfDeg)
+      ]);
+    }
+    // Dimensions n .. 2n-1: intermediate waypoint longitudes
+    for (let k = 0; k < n; k++) {
+      bounds.push([
+        Math.max(-180, anchorPts[k].lng - corridorHalfDeg),
+        Math.min(180, anchorPts[k].lng + corridorHalfDeg)
+      ]);
+    }
+    // Dimensions 2n .. 3n: entrance speeds for the n + 1 legs
+    for (let k = 0; k <= n; k++) {
+      bounds.push([vMin, vMax]);
+    }
+
+    const N = 3 * n + 1;
+
+    function decodeVector(uVec) {
+      const pts = [{
+        lat: portA.lat,
+        lng: portA.lng,
+        legType: opts.defaultMode,
+        xtePort: opts.defaultXte,
+        xteStbd: opts.defaultXte,
+        speed: vAvg
+      }];
+      for (let k = 0; k < n; k++) {
+        const lat = bounds[k][0] + uVec[k] * (bounds[k][1] - bounds[k][0]);
+        const lng = bounds[n + k][0] + uVec[n + k] * (bounds[n + k][1] - bounds[n + k][0]);
+        const spd = bounds[2 * n + k][0] + uVec[2 * n + k] * (bounds[2 * n + k][1] - bounds[2 * n + k][0]);
+        pts.push({
+          lat: lat,
+          lng: lng,
+          legType: 'GC',
+          xtePort: opts.defaultXte,
+          xteStbd: opts.defaultXte,
+          speed: spd
+        });
+      }
+      const endSpd = bounds[3 * n][0] + uVec[3 * n] * (bounds[3 * n][1] - bounds[3 * n][0]);
+      pts.push({
+        lat: portB.lat,
+        lng: portB.lng,
+        legType: 'GC',
+        xtePort: opts.defaultXte,
+        xteStbd: opts.defaultXte,
+        speed: endSpd
+      });
+      return pts;
+    }
+
+    let evalCount = 0;
+    let bestFeasible = null;
+    let bestOverall = null;
+
+    function evaluatePoint(uVec) {
+      evalCount++;
+      const route = decodeVector(uVec);
+      let totalDist = 0;
+      let totalTime = 0;
+      let simpleFuel = 0;
+      let landViolations = 0;
+      let trafficViolation = 0;
+
+      const trafficZones = getTrafficPolygons();
+
+      for (let i = 0; i < route.length - 1; i++) {
+        const a = route[i];
+        const b = route[i + 1];
+        const legSpeed = b.speed || vAvg;
+        const dist = turf.distance(turf.point([a.lng, a.lat]), turf.point([b.lng, b.lat]), { units: 'nauticalmiles' });
+        totalDist += dist;
+        totalTime += dist / Math.max(1.0, legSpeed);
+        simpleFuel += Math.pow(legSpeed, 3) * (dist / Math.max(1.0, legSpeed));
+
+        // Strict land check along leg segment
+        const samples = 16;
+        for (let s = 0; s <= samples; s++) {
+          const t = s / samples;
+          const sLat = a.lat + (b.lat - a.lat) * t;
+          const sLng = a.lng + (b.lng - a.lng) * t;
+          if (isPointInLand(sLat, sLng)) {
+            landViolations += Math.max(5, dist / samples);
+          }
+        }
+        if (segmentCrossesLand(a, b)) {
+          landViolations += Math.max(10, dist * 0.25);
+        }
+
+        if (trafficZones.length > 0 && opts.trafficWeight > 0) {
+          const segLine = turf.lineString([[a.lng, a.lat], [b.lng, b.lat]]);
+          trafficZones.forEach(function(z) {
+            try {
+              if (turf.booleanIntersects(segLine, z)) {
+                trafficViolation += dist * Number((z.properties && z.properties.density) || 0.5);
+              }
+            } catch (e) {}
+          });
+        }
+      }
+
+      const etaDiff = Math.abs(totalTime - targetEta);
+      let fuelCost = simpleFuel;
+      let complexTime = totalTime;
+
+      if (etaDiff <= offTime * 2.5 && landViolations === 0) {
+        let cFuel = 0;
+        let cTime = 0;
+        for (let i = 0; i < route.length - 1; i++) {
+          const a = route[i];
+          const b = route[i + 1];
+          const legSpeed = b.speed || vAvg;
+          const legCost = computeCurrentLegCost(a, b, legSpeed);
+          cTime += legCost.timeHours;
+          if (opts.objective === 'distance') {
+            cFuel += legCost.distNM * 1000;
+          } else if (opts.objective === 'time') {
+            cFuel += legCost.timeHours * 1000;
+          } else {
+            const stress = Math.abs(legSpeed - legCost.groundSpeed) / Math.max(1, legSpeed);
+            cFuel += legCost.fuelIndex * (1 + opts.weatherWeight * 0.4 * stress);
+          }
+        }
+        fuelCost = cFuel;
+        complexTime = cTime;
+      } else if (opts.objective === 'distance') {
+        fuelCost = totalDist * 1000;
+      } else if (opts.objective === 'time') {
+        fuelCost = totalTime * 1000;
+      }
+
+      const finalEtaDiff = Math.abs(complexTime - targetEta);
+      const etaViolation = Math.max(0, finalEtaDiff - (offTime * 0.5));
+
+      const scaleRef = Math.max(1000, Math.pow(vAvg, 3) * targetEta);
+      const muLand = scaleRef * 500.0;
+      const muEta = scaleRef * 2.5;
+      const muTraffic = scaleRef * 0.08 * opts.trafficWeight;
+
+      const penalizedObj = fuelCost +
+        muLand * landViolations +
+        muEta * etaViolation +
+        muTraffic * trafficViolation;
+
+      const isFeasible = (landViolations === 0 && etaViolation <= offTime);
+      if (isFeasible && (!bestFeasible || penalizedObj < bestFeasible.obj)) {
+        bestFeasible = { obj: penalizedObj, route: route, eta: complexTime, dist: totalDist, feasible: true };
+      }
+      if (!bestOverall || penalizedObj < bestOverall.obj) {
+        bestOverall = { obj: penalizedObj, route: route, eta: complexTime, dist: totalDist, feasible: isFeasible };
+      }
+      return penalizedObj;
+    }
+
+    const c1 = Array(N).fill(0.5);
+    const l1 = Array(N).fill(1.0);
+    const f1 = evaluatePoint(c1);
+    const rects = [{ c: c1, l: l1, f: f1 }];
+
+    function rectDiameter(lVec) {
+      let sq = 0;
+      for (let i = 0; i < N; i++) sq += (lVec[i] * 0.5) * (lVec[i] * 0.5);
+      return Math.sqrt(sq);
+    }
+
+    function divideRectangle(rectIdx) {
+      const rect = rects[rectIdx];
+      let maxLen = 0;
+      for (let i = 0; i < N; i++) {
+        if (rect.l[i] > maxLen) maxLen = rect.l[i];
+      }
+      const delta = maxLen / 3.0;
+      const longDims = [];
+      for (let i = 0; i < N; i++) {
+        if (Math.abs(rect.l[i] - maxLen) <= 1e-12) longDims.push(i);
+      }
+
+      const samples = [];
+      for (let idx = 0; idx < longDims.length; idx++) {
+        const dim = longDims[idx];
+        const cPlus = rect.c.slice();
+        const cMinus = rect.c.slice();
+        cPlus[dim] += delta;
+        cMinus[dim] -= delta;
+        const fPlus = evaluatePoint(cPlus);
+        const fMinus = evaluatePoint(cMinus);
+        samples.push({
+          dim: dim,
+          cPlus: cPlus,
+          fPlus: fPlus,
+          cMinus: cMinus,
+          fMinus: fMinus,
+          w: Math.min(fPlus, fMinus)
+        });
+      }
+
+      samples.sort(function(a, b) { return a.w - b.w; });
+
+      const newLen = rect.l.slice();
+      for (let s = 0; s < samples.length; s++) {
+        const item = samples[s];
+        newLen[item.dim] = delta;
+        rects.push({ c: item.cPlus, l: newLen.slice(), f: item.fPlus });
+        rects.push({ c: item.cMinus, l: newLen.slice(), f: item.fMinus });
+      }
+      rect.l = newLen;
+    }
+
+    const eps = 1e-4;
+    while (evalCount < maxEvals) {
+      let fMin = Infinity;
+      for (let i = 0; i < rects.length; i++) {
+        if (rects[i].f < fMin) fMin = rects[i].f;
+      }
+
+      const groups = new Map();
+      for (let i = 0; i < rects.length; i++) {
+        const dKey = rectDiameter(rects[i].l).toFixed(10);
+        const existing = groups.get(dKey);
+        if (!existing || rects[i].f < existing.f) {
+          groups.set(dKey, { idx: i, d: parseFloat(dKey), f: rects[i].f });
+        }
+      }
+
+      const hullCandidates = Array.from(groups.values()).sort(function(a, b) { return a.d - b.d; });
+      const potentiallyOptimal = [];
+
+      for (let j = 0; j < hullCandidates.length; j++) {
+        const cand = hullCandidates[j];
+        let kLow = 0;
+        let kHigh = Infinity;
+
+        for (let i = 0; i < hullCandidates.length; i++) {
+          if (i === j) continue;
+          const other = hullCandidates[i];
+          if (other.d < cand.d) {
+            const slope = (cand.f - other.f) / (cand.d - other.d);
+            if (slope > kLow) kLow = slope;
+          } else if (other.d > cand.d) {
+            const slope = (other.f - cand.f) / (other.d - cand.d);
+            if (slope < kHigh) kHigh = slope;
+          }
+        }
+
+        if (kLow <= kHigh) {
+          const threshold = fMin - eps * Math.abs(fMin);
+          if (cand.d === 0 || (cand.f - kLow * cand.d) <= threshold) {
+            potentiallyOptimal.push(cand.idx);
+          }
+        }
+      }
+
+      if (potentiallyOptimal.length === 0) {
+        let bestIdx = 0;
+        for (let i = 1; i < rects.length; i++) {
+          if (rects[i].f < rects[bestIdx].f) bestIdx = i;
+        }
+        potentiallyOptimal.push(bestIdx);
+      }
+
+      for (let p = 0; p < potentiallyOptimal.length && evalCount < maxEvals; p++) {
+        divideRectangle(potentiallyOptimal[p]);
+      }
+    }
+
+    const chosen = bestFeasible || bestOverall;
+    return {
+      waypoints: chosen ? chosen.route : baselinePath,
+      evals: evalCount,
+      dims: N,
+      feasible: chosen ? chosen.feasible : false,
+      targetEta: targetEta,
+      actualEta: chosen ? chosen.eta : targetEta
+    };
+  }
+
+  async function runOptimalRouting() {
+    if (waypoints.length < 2) {
+      applySelectedPorts();
+    }
+    if (waypoints.length < 2) {
+      document.getElementById('opt-status').textContent = 'Select Port A & Port B or place 2 waypoints first.';
+      return;
+    }
+    const statusEl = document.getElementById('opt-status');
+    const algo = document.getElementById('opt-algo').value;
+    statusEl.textContent = algo === 'direct'
+      ? 'Sampling currents & running DIRECT (DIviding RECTangles)...'
+      : 'Sampling ocean currents & running route optimizer...';
+
+    if (!currentGrid) {
+      await fetchCurrentField();
+    }
+
+    saveSnapshot();
+    const opts = getOptimizerOptions();
+    const portA = waypoints[0];
+    const portB = waypoints[waypoints.length - 1];
+
+    let rawOptimized = [];
+    let summaryMsg = '';
+
+    const t0 = performance.now();
+    if (algo === 'hybrid_vv') {
+      rawOptimized = runVoronoiVisibilityRouting(portA, portB, opts);
+      const elapsedMs = Math.round(performance.now() - t0);
+      summaryMsg = 'Voronoi-Visibility Hybrid (' + elapsedMs + 'ms) • ' + rawOptimized.length + ' WPs • Margin ' + (document.getElementById('coast-clearance').value || 3) + ' NM.';
+    } else if (algo === 'lazy_theta') {
+      rawOptimized = runLazyThetaStarRouting(portA, portB, opts);
+      const elapsedMs = Math.round(performance.now() - t0);
+      summaryMsg = 'Lazy Theta* Any-Angle (' + elapsedMs + 'ms) • ' + rawOptimized.length + ' WPs (' + (rawOptimized.length - 1) + ' legs).';
+    } else if (algo === 'isochrone') {
+      rawOptimized = runModifiedIsochroneRouting(portA, portB, opts);
+      const elapsedMs = Math.round(performance.now() - t0);
+      summaryMsg = 'Modified Isochrone Wavefront (' + elapsedMs + 'ms) • ' + rawOptimized.length + ' WPs.';
+    } else if (algo === 'dp3d') {
+      rawOptimized = run3DDynamicProgramming(portA, portB, opts);
+      const elapsedMs = Math.round(performance.now() - t0);
+      summaryMsg = '3D Dynamic Programming (' + elapsedMs + 'ms) • Co-optimized track & speed profile.';
+    } else if (algo === 'direct') {
+      skeletonLayer.clearLayers();
+      const res = runDirectWeatherRouting(portA, portB, opts);
+      const elapsedMs = Math.round(performance.now() - t0);
+      rawOptimized = res.waypoints;
+      summaryMsg = 'DIRECT (' + res.dims + 'D, ' + res.evals + ' evals in ' + elapsedMs + 'ms) • ETA ' +
+        res.actualEta.toFixed(1) + 'h / Target ' + res.targetEta.toFixed(1) + 'h' +
+        (res.feasible ? '' : ' [Penalty-adjusted]');
+    } else {
+      skeletonLayer.clearLayers();
+      rawOptimized = computeOptimalLegPath(portA, portB, opts).map(function(wp) {
+        return Object.assign({}, wp, { speed: opts.vesselSpeed });
+      });
+      summaryMsg = 'A* (' + opts.objective.toUpperCase() + ') into ' + rawOptimized.length + ' WPs (' + (rawOptimized.length - 1) + ' legs).';
+    }
+
+    const withModes = autoSelectLegModes(rawOptimized);
+
+    waypoints = withModes.map(function(wp, idx) {
+      return {
+        id: wp.id || (String(Date.now()) + Math.random()),
+        name: idx === 0 ? portA.name : (idx === withModes.length - 1 ? portB.name : ('WP' + String(idx).padStart(2, '0'))),
+        lat: wp.lat,
+        lng: wp.lng,
+        legType: wp.legType || opts.defaultMode,
+        xtePort: wp.xtePort ?? opts.defaultXte,
+        xteStbd: wp.xteStbd ?? opts.defaultXte,
+        speed: wp.speed || opts.vesselSpeed
+      };
+    });
+
+    renderAll();
+    if (waypoints.length > 0) {
+      map.fitBounds(L.latLngBounds(waypoints.map(function(w) { return [w.lat, w.lng]; })), { padding: [50, 50] });
+    }
+    statusEl.textContent = summaryMsg;
+  }
+
+  function runMultiStopAndLegOpt() {
+    if (waypoints.length < 2) {
+      document.getElementById('opt-status').textContent = 'Add waypoints first to run 2-opt & leg-mode selection.';
+      return;
+    }
+    saveSnapshot();
+    const opts = getOptimizerOptions();
+    const ordered = optimizeWaypointOrder2Opt(waypoints, opts);
+    waypoints = autoSelectLegModes(ordered);
+    renderAll();
+    document.getElementById('opt-status').textContent = 'Applied 2-opt stop ordering & automatic RL/GC leg selection.';
+  }
+
+  function saveSnapshot() {
+    historyStack.push(JSON.stringify(waypoints));
+    if (historyStack.length > 50) historyStack.shift();
+    redoStack = [];
+    updateHistoryButtons();
+  }
+
+  function undo() {
+    if (historyStack.length === 0) return;
+    redoStack.push(JSON.stringify(waypoints));
+    waypoints = JSON.parse(historyStack.pop());
+    updateHistoryButtons();
+    renderAll();
+  }
+
+  function redo() {
+    if (redoStack.length === 0) return;
+    historyStack.push(JSON.stringify(waypoints));
+    waypoints = JSON.parse(redoStack.pop());
+    updateHistoryButtons();
+    renderAll();
+  }
+
+  function updateHistoryButtons() {
+    document.getElementById('btn-undo').disabled = historyStack.length === 0;
+    document.getElementById('btn-redo').disabled = redoStack.length === 0;
+  }
+
+  document.addEventListener('keydown', function(e) {
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); undo(); }
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'y') { e.preventDefault(); redo(); }
+  });
+
+  function findNearestLegInVicinity(clickLatLng, thresholdPx) {
+    if (waypoints.length < 2) return null;
+    const p = map.latLngToContainerPoint(clickLatLng);
+    let best = null;
+
+    for (let i = 0; i < waypoints.length - 1; i++) {
+      const leg = computeLegGeometry(waypoints[i], waypoints[i + 1]);
+      for (let s = 0; s < leg.coords.length - 1; s++) {
+        const a = map.latLngToContainerPoint(leg.coords[s]);
+        const b = map.latLngToContainerPoint(leg.coords[s + 1]);
+
+        const abx = b.x - a.x;
+        const aby = b.y - a.y;
+        const lenSq = abx * abx + aby * aby;
+
+        let t = 0;
+        if (lenSq > 0) {
+          t = ((p.x - a.x) * abx + (p.y - a.y) * aby) / lenSq;
+          t = Math.max(0, Math.min(1, t));
+        }
+
+        const projX = a.x + t * abx;
+        const projY = a.y + t * aby;
+        const dx = p.x - projX;
+        const dy = p.y - projY;
+        const distPx = Math.sqrt(dx * dx + dy * dy);
+
+        const distToStart = Math.hypot(p.x - map.latLngToContainerPoint([waypoints[i].lat, waypoints[i].lng]).x,
+                                       p.y - map.latLngToContainerPoint([waypoints[i].lat, waypoints[i].lng]).y);
+        const distToEnd = Math.hypot(p.x - map.latLngToContainerPoint([waypoints[i + 1].lat, waypoints[i + 1].lng]).x,
+                                     p.y - map.latLngToContainerPoint([waypoints[i + 1].lat, waypoints[i + 1].lng]).y);
+
+        if (distPx <= thresholdPx && distToStart > 12 && distToEnd > 12) {
+          if (!best || distPx < best.distPx) {
+            best = {
+              insertIndex: i + 1,
+              distPx: distPx,
+              snappedLatLng: map.containerPointToLatLng([projX, projY])
+            };
+          }
+        }
+      }
+    }
+    return best;
+  }
+
+  map.on('click', function(e) {
+    if (activeDragIndex !== null) return;
+    saveSnapshot();
+    hoverPreviewLayer.clearLayers();
+
+    const defaultMode = document.getElementById('default-mode').value;
+    const defaultXte = parseFloat(document.getElementById('default-xte').value) || 0;
+    const vicinityMatch = findNearestLegInVicinity(e.latlng, 45);
+
+    if (vicinityMatch) {
+      const insertIdx = vicinityMatch.insertIndex;
+      const targetLeg = waypoints[insertIdx];
+      waypoints.splice(insertIdx, 0, {
+        id: String(Date.now()) + Math.random(),
+        name: 'WP' + String(insertIdx + 1).padStart(3, '0'),
+        lat: e.latlng.lat,
+        lng: e.latlng.lng,
+        legType: targetLeg ? targetLeg.legType : defaultMode,
+        xtePort: targetLeg ? targetLeg.xtePort : defaultXte,
+        xteStbd: targetLeg ? targetLeg.xteStbd : defaultXte
+      });
+    } else {
+      const label = waypoints.length === 0 ? 'PORT_A' : ('WP' + String(waypoints.length + 1).padStart(3, '0'));
+      waypoints.push({
+        id: String(Date.now()) + Math.random(),
+        name: label,
+        lat: e.latlng.lat,
+        lng: e.latlng.lng,
+        legType: defaultMode,
+        xtePort: defaultXte,
+        xteStbd: defaultXte
+      });
+    }
+
+    renderAll();
+  });
+
+  map.on('mousemove', function(e) {
+    if (activeDragIndex !== null) {
+      hoverPreviewLayer.clearLayers();
+      waypoints[activeDragIndex].lat = e.latlng.lat;
+      waypoints[activeDragIndex].lng = e.latlng.lng;
+      renderAll(false);
+      return;
+    }
+
+    hoverPreviewLayer.clearLayers();
+    const vicinityMatch = findNearestLegInVicinity(e.latlng, 45);
+    if (vicinityMatch) {
+      const idx = vicinityMatch.insertIndex;
+      const wpPrev = waypoints[idx - 1];
+      const wpNext = waypoints[idx];
+
+      L.polyline([[wpPrev.lat, wpPrev.lng], [e.latlng.lat, e.latlng.lng], [wpNext.lat, wpNext.lng]], {
+        color: '#38bdf8',
+        weight: 2,
+        dashArray: '5, 5',
+        interactive: false
+      }).addTo(hoverPreviewLayer);
+
+      L.circleMarker([e.latlng.lat, e.latlng.lng], {
+        radius: 6,
+        color: '#38bdf8',
+        fillColor: '#ffffff',
+        fillOpacity: 0.9,
+        weight: 2,
+        interactive: false
+      }).addTo(hoverPreviewLayer);
+
+      map.getContainer().style.cursor = 'copy';
+    } else {
+      map.getContainer().style.cursor = '';
+    }
+  });
+
+  map.on('mouseup', function() {
+    if (activeDragIndex === null) return;
+    activeDragIndex = null;
+    map.dragging.enable();
+    map.getContainer().style.cursor = '';
+    renderSidebar();
+  });
+
+  function deleteWaypoint(index) {
+    saveSnapshot();
+    waypoints.splice(index, 1);
+    renderAll();
+  }
+
+  function toggleLegMode(index) {
+    saveSnapshot();
+    waypoints[index].legType = waypoints[index].legType === 'RL' ? 'GC' : 'RL';
+    renderAll();
+  }
+
+  function applyGlobalXTE(val) {
+    const num = parseFloat(val) || 0;
+    saveSnapshot();
+    waypoints.forEach(function(wp) { wp.xtePort = num; wp.xteStbd = num; });
+    renderAll();
+  }
+
+  function clearRoute() {
+    if (waypoints.length === 0) return;
+    saveSnapshot();
+    waypoints = [];
+    renderAll();
+  }
+
+  function computeLegGeometry(wpA, wpB) {
+    const fromPt = turf.point([wpA.lng, wpA.lat]);
+    const toPt = turf.point([wpB.lng, wpB.lat]);
+    const mode = wpB.legType || 'RL';
+
+    let coords = [];
+    let distNM = 0;
+    let initBearing = 0;
+    let finalBearing = 0;
+
+    if (mode === 'RL') {
+      distNM = turf.rhumbDistance(fromPt, toPt, { units: 'nauticalmiles' });
+      initBearing = (turf.rhumbBearing(fromPt, toPt) + 360) % 360;
+      finalBearing = initBearing;
+      coords = [[wpA.lat, wpA.lng], [wpB.lat, wpB.lng]];
+    } else {
+      distNM = turf.distance(fromPt, toPt, { units: 'nauticalmiles' });
+      initBearing = (turf.bearing(fromPt, toPt) + 360) % 360;
+      finalBearing = (turf.bearing(toPt, fromPt) + 180) % 360;
+      const gc = turf.greatCircle(fromPt, toPt, { npoints: 48 });
+      if (gc.geometry.type === 'LineString') {
+        coords = gc.geometry.coordinates.map(function(c) { return [c[1], c[0]]; });
+      } else {
+        coords = [[wpA.lat, wpA.lng], [wpB.lat, wpB.lng]];
+      }
+    }
+
+    const midLatLng = coords[Math.floor(coords.length / 2)];
+    return { mode: mode, coords: coords, distNM: distNM, initBearing: initBearing, finalBearing: finalBearing, midLatLng: midLatLng };
+  }
+
+  function renderAll(updateSidebar) {
+    if (updateSidebar === undefined) updateSidebar = true;
+    isochroneLayer.clearLayers();
+    xteLayer.clearLayers();
+    routeLayer.clearLayers();
+    labelLayer.clearLayers();
+    handlesLayer.clearLayers();
+
+    const vesselSpeed = parseFloat(document.getElementById('vessel-speed').value) || 14;
+    const vesselDraft = parseFloat(document.getElementById('vessel-draft').value) || 11.5;
+    let totalDist = 0;
+    let totalHours = 0;
+    let totalFuelTons = 0;
+    let maxSquatMeters = 0;
+
+    if (document.getElementById('show-isochrones').checked && waypoints.length > 0) {
+      [3, 6, 9, 12].forEach(function(hrs, idx) {
+        const ring = buildIsochroneRing(waypoints[0], vesselSpeed, hrs);
+        L.polygon(ring, {
+          color: '#38bdf8',
+          weight: 1,
+          dashArray: '3, 4',
+          fillOpacity: 0.03 * (4 - idx),
+          interactive: false
+        }).addTo(isochroneLayer);
+      });
+    }
+
+    for (let i = 0; i < waypoints.length - 1; i++) {
+      (function(idx) {
+        const wpA = waypoints[idx];
+        const wpB = waypoints[idx + 1];
+        const leg = computeLegGeometry(wpA, wpB);
+        const legPlanSpeed = wpB.speed || vesselSpeed;
+        const curCost = computeCurrentLegCost(wpA, wpB, legPlanSpeed);
+        const stress = Math.abs(legPlanSpeed - curCost.groundSpeed) / Math.max(1, legPlanSpeed);
+        const legFuel = estimateFuelTonsPerHour(legPlanSpeed, vesselDraft, stress) * curCost.timeHours;
+        const isCoastal = leg.distNM < 60;
+        const legSquat = estimateDynamicSquat(legPlanSpeed, vesselDraft, isCoastal);
+        totalDist += leg.distNM;
+        totalHours += curCost.timeHours;
+        totalFuelTons += legFuel;
+        if (legSquat > maxSquatMeters) maxSquatMeters = legSquat;
+
+        const maxXte = Math.max(wpB.xtePort || 0, wpB.xteStbd || 0);
+        const xteClear = isXteClearOfLand(wpA, wpB, maxXte);
+        const legClear = !segmentCrossesLand(wpA, wpB);
+
+        if (maxXte > 0 && leg.distNM > 0.01) {
+          try {
+            const lineGeo = turf.lineString(leg.coords.map(function(c) { return [c[1], c[0]]; }));
+            const corridor = turf.buffer(lineGeo, maxXte, { units: 'nauticalmiles' });
+            L.geoJSON(corridor, {
+              style: {
+                color: xteClear ? '#38bdf8' : '#ef4444',
+                weight: 1,
+                fillColor: xteClear ? '#38bdf8' : '#ef4444',
+                fillOpacity: 0.14,
+                interactive: false
+              }
+            }).addTo(xteLayer);
+          } catch (err) {}
+        }
+
+        L.polyline(leg.coords, {
+          color: !legClear ? '#f43f5e' : (leg.mode === 'GC' ? '#f97316' : '#10b981'),
+          weight: 3,
+          dashArray: leg.mode === 'GC' ? '6, 4' : null
+        }).addTo(routeLayer);
+
+        const badgeIcon = L.divIcon({
+          className: '',
+          html: '<div class="leg-label-icon" title="Click to toggle RL/GC"><b>' + leg.mode + '</b></div>',
+          iconSize: [36, 20],
+          iconAnchor: [18, -6]
+        });
+        const badgeMarker = L.marker(leg.midLatLng, { icon: badgeIcon }).addTo(labelLayer);
+        badgeMarker.on('click', function(e) { L.DomEvent.stopPropagation(e); toggleLegMode(idx + 1); });
+
+        const ghost = L.circleMarker(leg.midLatLng, {
+          radius: 5, color: '#38bdf8', fillColor: '#ffffff', fillOpacity: 0.9, weight: 1.5
+        }).addTo(handlesLayer);
+
+        ghost.on('mousedown', function(e) {
+          L.DomEvent.stopPropagation(e);
+          saveSnapshot();
+          const newIdx = idx + 1;
+          waypoints.splice(newIdx, 0, {
+            id: String(Date.now()) + Math.random(),
+            name: 'WP' + String(newIdx + 1).padStart(3, '0'),
+            lat: leg.midLatLng[0],
+            lng: leg.midLatLng[1],
+            legType: wpB.legType,
+            xtePort: wpB.xtePort,
+            xteStbd: wpB.xteStbd
+          });
+          activeDragIndex = newIdx;
+          map.dragging.disable();
+          map.getContainer().style.cursor = 'grabbing';
+          renderAll(false);
+        });
+      })(i);
+    }
+
+    waypoints.forEach(function(wp, idx) {
+      const marker = L.circleMarker([wp.lat, wp.lng], {
+        radius: 7,
+        color: '#ffffff',
+        fillColor: idx === 0 ? '#16a34a' : (idx === waypoints.length - 1 ? '#dc2626' : '#2563eb'),
+        fillOpacity: 1,
+        weight: 2
+      }).addTo(handlesLayer);
+
+      marker.bindTooltip(wp.name, { direction: 'top', offset: [0, -6] });
+
+      marker.on('mousedown', function(e) {
+        if (e.originalEvent.button !== 0) return;
+        L.DomEvent.stopPropagation(e);
+        saveSnapshot();
+        activeDragIndex = idx;
+        map.dragging.disable();
+        map.getContainer().style.cursor = 'grabbing';
+      });
+
+      marker.on('contextmenu', function(e) {
+        L.DomEvent.stopPropagation(e);
+        deleteWaypoint(idx);
+      });
+    });
+
+    document.getElementById('stat-wps').textContent = 'WPs: ' + waypoints.length;
+    document.getElementById('stat-dist').textContent = 'Dist: ' + totalDist.toFixed(2) + ' NM';
+    document.getElementById('stat-eta').textContent = 'ETA: ' + totalHours.toFixed(1) + ' h';
+    document.getElementById('stat-fuel').textContent = 'Fuel: ' + totalFuelTons.toFixed(1) + ' t';
+    document.getElementById('stat-ukc').textContent = 'Squat: ' + maxSquatMeters.toFixed(2) + ' m';
+
+    if (updateSidebar) renderSidebar();
+  }
+
+  function renderSidebar() {
+    const list = document.getElementById('wp-list');
+    const vesselSpeed = parseFloat(document.getElementById('vessel-speed').value) || 14;
+    list.innerHTML = '';
+
+    waypoints.forEach(function(wp, idx) {
+      const card = document.createElement('div');
+      card.className = 'wp-card';
+
+      let legHtml = '';
+      if (idx > 0) {
+        const leg = computeLegGeometry(waypoints[idx - 1], wp);
+        const legPlanSpeed = wp.speed || vesselSpeed;
+        const curCost = computeCurrentLegCost(waypoints[idx - 1], wp, legPlanSpeed);
+        const maxXte = Math.max(wp.xtePort || 0, wp.xteStbd || 0);
+        const xteClear = isXteClearOfLand(waypoints[idx - 1], wp, maxXte);
+        const warnTag = xteClear ? '' : '<span class="xte-warn">&#9888; XTE Hazard</span>';
+
+        legHtml =
+          '<div class="leg-info">' +
+            '<span>Leg ' + idx + ': <b>' + leg.distNM.toFixed(1) + ' NM</b> &bull; SOG <b>' + curCost.groundSpeed.toFixed(1) + 'kt</b> (' + curCost.timeHours.toFixed(1) + 'h)</span>' +
+            '<span class="leg-badge ' + wp.legType + '" onclick="toggleLegMode(' + idx + ')">' + (wp.legType === 'RL' ? 'Rhumb' : 'GC') + '</span>' +
+          '</div>' +
+          '<div style="display:flex; justify-content:space-between; align-items:center; gap:4px; margin-top:5px; font-size:11px; color:#94a3b8; flex-wrap:wrap;">' +
+            '<label>Spd(kn): <input type="number" step="0.5" min="1" max="45" value="' + legPlanSpeed.toFixed(1) + '" style="width:48px;" onchange="updateWpField(' + idx + ', \'speed\', parseFloat(this.value)||vesselSpeed)"></label>' +
+            '<label>XTE P: <input type="number" step="0.1" min="0" value="' + wp.xtePort + '" style="width:46px;" onchange="updateWpField(' + idx + ', \'xtePort\', parseFloat(this.value)||0)"></label>' +
+            '<label>XTE S: <input type="number" step="0.1" min="0" value="' + wp.xteStbd + '" style="width:46px;" onchange="updateWpField(' + idx + ', \'xteStbd\', parseFloat(this.value)||0)"></label>' +
+            warnTag +
+          '</div>';
+      }
+
+      card.innerHTML =
+        '<div class="wp-card-top">' +
+          '<input type="text" value="' + wp.name + '" onchange="updateWpField(' + idx + ', \'name\', this.value)" />' +
+          '<button onclick="deleteWaypoint(' + idx + ')" style="color:#fca5a5; padding:2px 6px;">&#10005;</button>' +
+        '</div>' +
+        '<div style="display:flex; gap:6px;">' +
+          '<input type="number" step="0.0001" value="' + wp.lat.toFixed(5) + '" style="width:50%;" onchange="updateWpField(' + idx + ', \'lat\', parseFloat(this.value))" />' +
+          '<input type="number" step="0.0001" value="' + wp.lng.toFixed(5) + '" style="width:50%;" onchange="updateWpField(' + idx + ', \'lng\', parseFloat(this.value))" />' +
+        '</div>' + legHtml;
+      list.appendChild(card);
+    });
+  }
+
+  function updateWpField(idx, field, val) {
+    if (typeof val === 'number' && isNaN(val)) return;
+    saveSnapshot();
+    waypoints[idx][field] = val;
+    renderAll();
+  }
+
+  function downloadFile(content, filename, mime) {
+    const blob = new Blob([content], { type: mime });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    a.click();
+    URL.revokeObjectURL(url);
+  }
+
+  function escXml(s) {
+    return String(s).replace(/[<>&'"]/g, function(c) {
+      return {'<':'&lt;','>':'&gt;','&':'&amp;',"'":'&apos;','"':'&quot;'}[c];
+    });
+  }
+
+  function exportRTZ() {
+    const rName = document.getElementById('route-name').value || 'Route';
+    const wpsXml = waypoints.map(function(wp, idx) {
+      const geoType = wp.legType === 'GC' ? 'Orthodrome' : 'Loxodrome';
+      const legTag = idx > 0
+        ? '\n      <leg portsideXTD="' + (wp.xtePort || 0) + '" starboardXTD="' + (wp.xteStbd || 0) + '" geometryType="' + geoType + '" />'
+        : '';
+      return '    <waypoint id="' + (idx + 1) + '" name="' + escXml(wp.name) + '">\n      <position lat="' + wp.lat.toFixed(6) + '" lon="' + wp.lng.toFixed(6) + '" />' + legTag + '\n    </waypoint>';
+    }).join('\n');
+
+    const rtz = '<?xml version="1.0" encoding="UTF-8"?>\n<route xmlns="http://www.cirm.org/RTZ/1/2" version="1.2">\n  <routeInfo routeName="' + escXml(rName) + '" />\n  <waypoints>\n' + wpsXml + '\n  </waypoints>\n</route>';
+    downloadFile(rtz, rName + '.rtz', 'application/xml');
+  }
+
+  function exportGPX() {
+    const rName = document.getElementById('route-name').value || 'Route';
+    const pts = waypoints.map(function(wp) {
+      return '    <rtept lat="' + wp.lat.toFixed(6) + '" lon="' + wp.lng.toFixed(6) + '"><name>' + escXml(wp.name) + '</name><desc>' + wp.legType + '</desc></rtept>';
+    }).join('\n');
+    const gpx = '<?xml version="1.0" encoding="UTF-8"?>\n<gpx version="1.1" creator="OpenSeaMap Editor" xmlns="http://www.topografix.com/GPX/1/1">\n  <rte><name>' + escXml(rName) + '</name>\n' + pts + '\n  </rte>\n</gpx>';
+    downloadFile(gpx, rName + '.gpx', 'application/gpx+xml');
+  }
+
+  function exportCSV() {
+    const rName = document.getElementById('route-name').value || 'Route';
+    const header = 'Index,Name,Latitude,Longitude,LegType,XTE_Port_NM,XTE_Stbd_NM';
+    const rows = waypoints.map(function(wp, idx) {
+      return (idx + 1) + ',"' + wp.name.replace(/"/g, '""') + '",' + wp.lat.toFixed(6) + ',' + wp.lng.toFixed(6) + ',' + wp.legType + ',' + wp.xtePort + ',' + wp.xteStbd;
+    });
+    downloadFile([header].concat(rows).join('\n'), rName + '.csv', 'text/csv');
+  }
+
+  function handleFileImport(event) {
+    const file = event.target.files[0];
+    if (!file) return;
+    const ext = file.name.split('.').pop().toLowerCase();
+    const reader = new FileReader();
+
+    reader.onload = function(e) {
+      const text = e.target.result;
+      saveSnapshot();
+
+      const defaultMode = document.getElementById('default-mode').value;
+      const defaultXte = parseFloat(document.getElementById('default-xte').value) || 0.5;
+
+      if (ext === 'csv') {
+        const rawLines = text.trim().split(/\r?\n/).filter(function(l) { return l.trim().length > 0; });
+        if (rawLines.length === 0) return;
+
+        const delim = rawLines[0].indexOf(';') !== -1 ? ';' : (rawLines[0].indexOf('\t') !== -1 ? '\t' : ',');
+        const firstCols = rawLines[0].split(delim).map(function(c) { return c.trim().replace(/^"|"$/g, '').toLowerCase(); });
+
+        const hasHeader = isNaN(parseFloat(firstCols[0])) && isNaN(parseFloat(firstCols[1]));
+        let latCol = -1, lonCol = -1, nameCol = -1, typeCol = -1, portCol = -1, stbdCol = -1;
+
+        if (hasHeader) {
+          firstCols.forEach(function(h, idx) {
+            if (h === 'lat' || h === 'latitude') latCol = idx;
+            else if (h === 'lon' || h === 'lng' || h === 'long' || h === 'longitude') lonCol = idx;
+            else if (h === 'name' || h === 'waypoint' || h === 'wp') nameCol = idx;
+            else if (h === 'legtype' || h === 'type' || h === 'mode') typeCol = idx;
+            else if (h.indexOf('port') !== -1) portCol = idx;
+            else if (h.indexOf('stbd') !== -1 || h.indexOf('starboard') !== -1) stbdCol = idx;
+          });
+        }
+
+        if (latCol === -1 || lonCol === -1) {
+          if (firstCols.length === 2) {
+            latCol = 0; lonCol = 1;
+          } else if (firstCols.length === 3) {
+            nameCol = 0; latCol = 1; lonCol = 2;
+          } else {
+            nameCol = 1; latCol = 2; lonCol = 3; typeCol = 4; portCol = 5; stbdCol = 6;
+          }
+        }
+
+        const dataLines = hasHeader ? rawLines.slice(1) : rawLines;
+        waypoints = dataLines.map(function(line, i) {
+          const cols = line.split(delim).map(function(c) { return c.trim().replace(/^"|"$/g, ''); });
+          const lat = parseFloat(cols[latCol]);
+          const lng = parseFloat(cols[lonCol]);
+          const rawName = nameCol !== -1 && cols[nameCol] ? cols[nameCol] : ('WP' + String(i + 1).padStart(3, '0'));
+          const rawType = typeCol !== -1 && cols[typeCol] ? cols[typeCol].toUpperCase() : defaultMode;
+          return {
+            id: String(Date.now()) + Math.random(),
+            name: rawName,
+            lat: lat,
+            lng: lng,
+            legType: rawType === 'GC' ? 'GC' : 'RL',
+            xtePort: portCol !== -1 && !isNaN(parseFloat(cols[portCol])) ? parseFloat(cols[portCol]) : defaultXte,
+            xteStbd: stbdCol !== -1 && !isNaN(parseFloat(cols[stbdCol])) ? parseFloat(cols[stbdCol]) : defaultXte
+          };
+        }).filter(function(w) { return !isNaN(w.lat) && !isNaN(w.lng); });
+
+        document.getElementById('route-name').value = file.name.replace(/\.[^/.]+$/, '');
+      } else {
+        const xml = new DOMParser().parseFromString(text, 'application/xml');
+        if (ext === 'rtz') {
+          const rInfo = xml.querySelector('routeInfo');
+          if (rInfo && rInfo.getAttribute('routeName')) {
+            document.getElementById('route-name').value = rInfo.getAttribute('routeName');
+          }
+          waypoints = Array.from(xml.querySelectorAll('waypoint')).map(function(node, i) {
+            const pos = node.querySelector('position');
+            const leg = node.querySelector('leg');
+            const geo = leg ? leg.getAttribute('geometryType') : 'Loxodrome';
+            return {
+              id: String(Date.now()) + Math.random(),
+              name: node.getAttribute('name') || ('WP' + String(i + 1).padStart(3, '0')),
+              lat: parseFloat(pos.getAttribute('lat')),
+              lng: parseFloat(pos.getAttribute('lon')),
+              legType: geo === 'Orthodrome' ? 'GC' : 'RL',
+              xtePort: leg ? (parseFloat(leg.getAttribute('portsideXTD')) || 0) : defaultXte,
+              xteStbd: leg ? (parseFloat(leg.getAttribute('starboardXTD')) || 0) : defaultXte
+            };
+          });
+        } else {
+          let nodes = Array.from(xml.querySelectorAll('rtept'));
+          if (!nodes.length) nodes = Array.from(xml.querySelectorAll('trkpt'));
+          if (!nodes.length) nodes = Array.from(xml.querySelectorAll('wpt'));
+          waypoints = nodes.map(function(node, i) {
+            const nameEl = node.querySelector('name');
+            const descEl = node.querySelector('desc');
+            return {
+              id: String(Date.now()) + Math.random(),
+              name: nameEl ? nameEl.textContent : ('WP' + String(i + 1).padStart(3, '0')),
+              lat: parseFloat(node.getAttribute('lat')),
+              lng: parseFloat(node.getAttribute('lon')),
+              legType: (descEl && descEl.textContent === 'GC') ? 'GC' : 'RL',
+              xtePort: defaultXte,
+              xteStbd: defaultXte
+            };
+          });
+        }
+      }
+
+      renderAll();
+      if (waypoints.length > 0) {
+        map.fitBounds(L.latLngBounds(waypoints.map(function(w) { return [w.lat, w.lng]; })), { padding: [50, 50] });
+      }
+      event.target.value = '';
+    };
+    reader.readAsText(file);
+  }
+</script>
 </body>
 </html>
