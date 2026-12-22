@@ -18,7 +18,7 @@
     .header h1 { font-size: 16px; font-weight: 700; color: #38bdf8; }
     .header p { font-size: 11px; color: #94a3b8; margin-top: 2px; line-height: 1.4; }
     .toolbar { display: flex; flex-wrap: wrap; gap: 6px; padding: 8px 16px; background: #1e293b; border-bottom: 1px solid #334155; }
-    button, select, input[type="number"], input[type="text"], input[type="password"], input[type="range"] {
+    button, select, input[type="number"], input[type="text"], input[type="password"], input[type="email"], input[type="range"] {
       background: #334155; color: #f8fafc; border: 1px solid #475569; border-radius: 4px; padding: 5px 8px; font-size: 12px; cursor: pointer;
     }
     input[type="range"] { padding: 0; accent-color: #38bdf8; }
@@ -69,8 +69,16 @@
       align-items: center; justify-content: center;
     }
     body:not(.needs-login) #analyst-login { display: none; }
+    #change-pass {
+      display: none; position: fixed; inset: 0; z-index: 5100; background: #081220;
+      align-items: center; justify-content: center;
+    }
+    body.needs-password-change #change-pass { display: flex; }
+    body.needs-password-change #analyst-login { display: none; }
     body.needs-login #sidebar, body.needs-login #map-container,
-    body.needs-login #users-manager {
+    body.needs-login #users-manager,
+    body.needs-password-change #sidebar, body.needs-password-change #map-container,
+    body.needs-password-change #users-manager {
       visibility: hidden; pointer-events: none;
     }
     #analyst-login .al-card {
@@ -89,6 +97,24 @@
       border-radius: 5px; border: 1px solid #0284c7; background: #0284c7; color: #fff; cursor: pointer;
     }
     #analyst-login .al-msg { min-height: 1.3em; margin-top: 10px; font-size: 12px; color: #e07070; }
+    #analyst-login [hidden], #change-pass [hidden], #usr-resend[hidden] { display: none !important; }
+    #change-pass .al-card {
+      width: min(360px, 92vw); background: #0f2438; border: 1px solid rgba(255,255,255,0.12);
+      border-radius: 10px; padding: 22px 22px 18px; color: #e8eef3;
+    }
+    #change-pass h1 { margin: 0 0 6px; font-size: 18px; color: #fff; }
+    #change-pass .al-sub { font-size: 12px; color: #8aa0b4; margin: 0 0 16px; line-height: 1.4; }
+    #change-pass label { display: block; font-size: 11px; letter-spacing: .04em; text-transform: uppercase; color: #8aa0b4; margin: 10px 0 4px; }
+    #change-pass input {
+      width: 100%; font-size: 13px; padding: 8px 10px; border-radius: 5px;
+      border: 1px solid rgba(255,255,255,0.16); background: rgba(255,255,255,0.06); color: #fff;
+    }
+    #change-pass button.primary {
+      width: 100%; margin-top: 16px; font-size: 13px; font-weight: 700; padding: 10px;
+      border-radius: 5px; border: 1px solid #0284c7; background: #0284c7; color: #fff; cursor: pointer;
+    }
+    #change-pass .al-msg { min-height: 1.3em; margin-top: 10px; font-size: 12px; color: #e07070; }
+    #usr-resend { margin-top: 8px; }
     .session-bar { display: flex; align-items: center; gap: 8px; margin-top: 8px; flex-wrap: wrap; }
     .session-bar #hdr-user { font-size: 11px; color: #e2e8f0; }
     .session-bar button { font-size: 11px; padding: 4px 8px; }
@@ -126,13 +152,31 @@
 <div id="analyst-login" aria-hidden="false">
   <form class="al-card" id="al-form" autocomplete="on">
     <h1>NavOptix</h1>
-    <p class="al-sub" id="al-sub">Sign in with your username and password.</p>
-    <label for="al-user">Username</label>
-    <input id="al-user" name="username" type="text" maxlength="80" autocomplete="username" required>
+    <p class="al-sub" id="al-sub">Sign in with your email and password.</p>
+    <label for="al-name" id="al-name-label" hidden>Person name</label>
+    <input id="al-name" name="person_name" type="text" maxlength="120" autocomplete="name" hidden>
+    <label for="al-user" id="al-user-label">Email</label>
+    <input id="al-user" name="username" type="text" maxlength="120" autocomplete="username" required>
     <label for="al-pass">Password</label>
     <input id="al-pass" name="password" type="password" maxlength="200" autocomplete="current-password" required>
     <button type="submit" class="primary" id="al-submit">Sign in</button>
     <div class="al-msg" id="al-msg"></div>
+  </form>
+</div>
+
+<div id="change-pass" aria-hidden="true">
+  <form class="al-card" id="cp-form" autocomplete="on">
+    <h1>NavOptix</h1>
+    <p class="al-sub">Change your password.</p>
+    <label for="cp-current">Current password</label>
+    <input id="cp-current" type="password" maxlength="200" autocomplete="current-password" required>
+    <label for="cp-new">New password</label>
+    <input id="cp-new" type="password" maxlength="200" autocomplete="new-password" required>
+    <label for="cp-confirm">Confirm new password</label>
+    <input id="cp-confirm" type="password" maxlength="200" autocomplete="new-password" required>
+    <button type="submit" class="primary">Save password</button>
+    <button type="button" id="cp-cancel" style="width:100%;margin-top:8px;">Cancel</button>
+    <div class="al-msg" id="cp-msg"></div>
   </form>
 </div>
 
@@ -144,8 +188,8 @@
     </div>
     <h2>Create a login</h2>
     <div class="usr-row">
-      <label>Username<input id="usr-name" type="text" maxlength="80" autocomplete="off"></label>
-      <label>Password<input id="usr-pass" type="password" maxlength="200" autocomplete="new-password"></label>
+      <label>Person name<input id="usr-name" type="text" maxlength="120" autocomplete="off"></label>
+      <label>Email ID<input id="usr-email" type="email" maxlength="120" autocomplete="off"></label>
     </div>
     <div class="usr-row">
       <label>Access
@@ -159,6 +203,7 @@
       </label>
     </div>
     <button type="button" class="primary" id="usr-create">Create login</button>
+    <button type="button" id="usr-resend" hidden>Resend email</button>
     <div class="usr-msg" id="usr-msg"></div>
     <h2>Existing logins</h2>
     <div id="users-table"><div id="users-empty">No logins yet.</div></div>
@@ -172,6 +217,7 @@
     <div class="session-bar">
       <span id="hdr-user"></span>
       <button type="button" id="hdr-users">USERS</button>
+      <button type="button" id="hdr-password">Change password</button>
       <button type="button" id="hdr-logout">Log out</button>
     </div>
   </div>
@@ -3272,6 +3318,10 @@
 
     let current = null;
     let setupMode = false;
+    let pendingInvite = null;
+    const INVITE_API = (window.location.protocol === 'file:' || window.location.port !== '8000')
+      ? 'http://localhost:8000'
+      : '';
 
     function canEdit() {
       return !!(current && current.role === 'analyst');
@@ -3353,9 +3403,29 @@
       if (user.role === 'analyst') return VESSELS.slice();
       return VESSELS.filter(function(v) { return v.client_id === user.client_id; });
     }
+    function loginId(user) {
+      return ((user && (user.email || user.username)) || '').trim();
+    }
+    function findUser(store, typed) {
+      const key = (typed || '').trim().toLowerCase();
+      return store.users.find(function(u) {
+        return loginId(u).toLowerCase() === key || (u.username || '').toLowerCase() === key;
+      });
+    }
+    function validEmail(value) {
+      return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value || '');
+    }
+    function generatePassword() {
+      const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789';
+      const bytes = crypto.getRandomValues(new Uint8Array(12));
+      let out = '';
+      for (let i = 0; i < bytes.length; i++) out += alphabet[bytes[i] % alphabet.length];
+      return out;
+    }
     function paintHeader() {
       const n = document.getElementById('hdr-user');
-      if (n) n.textContent = current ? (current.username + ' · ' + roleLabel(current.role)) : '';
+      const shown = current ? (current.display_name || current.email || current.username) : '';
+      if (n) n.textContent = current ? (shown + ' · ' + roleLabel(current.role)) : '';
       const hint = document.getElementById('hdr-hint');
       if (hint) {
         hint.textContent = isUser()
@@ -3439,8 +3509,9 @@
       box.innerHTML = store.users.map(function(u) {
         const access = u.role === 'analyst' ? 'Admin' : 'User';
         const client = u.client_id ? (' · ' + ((CLIENTS.find(function(c) { return c.id === u.client_id; }) || {}).name || u.client_id)) : '';
-        return '<div class="usr-line"><span>' + u.username + ' · ' + access + client + '</span>' +
-          '<button type="button" data-del="' + u.username + '">Remove</button></div>';
+        const label = (u.display_name ? (u.display_name + ' · ') : '') + loginId(u) + ' · ' + access + client;
+        return '<div class="usr-line"><span>' + label + '</span>' +
+          '<button type="button" data-del="' + loginId(u) + '">Remove</button></div>';
       }).join('');
       box.querySelectorAll('button[data-del]').forEach(function(btn) {
         btn.onclick = function() { deleteLogin(btn.getAttribute('data-del')); };
@@ -3461,14 +3532,38 @@
       const panel = document.getElementById('users-manager');
       if (panel) panel.setAttribute('aria-hidden', 'true');
     }
+    async function sendInviteEmail(personName, email, password) {
+      const response = await fetch(INVITE_API + '/api/v1/ecdis/send-login-email', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          person_name: personName,
+          email: email,
+          temporary_password: password
+        })
+      });
+      const body = await response.json().catch(function() { return {}; });
+      if (!response.ok) {
+        return { status: 'error', detail: 'Could not reach the NavOptix backend' };
+      }
+      return (body && body.result) || { status: 'error', detail: 'The email was not sent' };
+    }
+    function showResend(on) {
+      const btn = document.getElementById('usr-resend');
+      if (btn) btn.hidden = !on;
+    }
     async function createLogin() {
       if (!canEdit()) return;
-      const username = (document.getElementById('usr-name').value || '').trim();
-      const password = document.getElementById('usr-pass').value || '';
+      const personName = (document.getElementById('usr-name').value || '').trim();
+      const email = (document.getElementById('usr-email').value || '').trim();
       const role = document.getElementById('usr-role').value;
       const clientId = document.getElementById('usr-client').value;
-      if (!username || !password) {
-        setUsrMsg('Username and password are required.', true);
+      if (!personName || !email) {
+        setUsrMsg('Person name and email are required.', true);
+        return;
+      }
+      if (!validEmail(email)) {
+        setUsrMsg('Enter a valid email address.', true);
         return;
       }
       if (role === 'client' && !clientExists(clientId)) {
@@ -3480,31 +3575,79 @@
         setUsrMsg('Analyst login is not configured on this server', true);
         return;
       }
-      if (store.users.some(function(u) { return u.username.toLowerCase() === username.toLowerCase(); })) {
-        setUsrMsg('That username is already in use.', true);
+      if (findUser(store, email)) {
+        setUsrMsg('That email is already in use.', true);
         return;
       }
       try {
+        const password = generatePassword();
         const hashed = await hashPassword(password);
         store.users.push({
-          username: username,
+          username: email,
+          email: email,
+          display_name: personName,
           salt: hashed.salt,
           hash: hashed.hash,
           role: role === 'client' ? 'client' : 'analyst',
-          client_id: role === 'client' ? clientId : null
+          client_id: role === 'client' ? clientId : null,
+          must_change_password: true
         });
         writeStore(store);
-        document.getElementById('usr-pass').value = '';
         document.getElementById('usr-name').value = '';
-        setUsrMsg('Login created. Tell them the username and password — NavOptix does not show the password again.');
+        document.getElementById('usr-email').value = '';
+        pendingInvite = { person_name: personName, email: email, role: role, client_id: clientId };
         renderUsers();
+        const sent = await sendInviteEmail(personName, email, password);
+        if (sent.status === 'sent') {
+          pendingInvite = null;
+          showResend(false);
+          setUsrMsg('Login created. The password was sent to the email address. NavOptix does not show the password again.');
+        } else {
+          showResend(true);
+          setUsrMsg('Login created. The email was not sent. NavOptix does not show the password again.', true);
+        }
       } catch (err) {
+        setUsrMsg('Could not reach the NavOptix backend', true);
+        showResend(!!pendingInvite);
+      }
+    }
+    async function resendInvite() {
+      if (!canEdit() || !pendingInvite) return;
+      const store = readStore();
+      if (!store) {
         setUsrMsg('Analyst login is not configured on this server', true);
+        return;
+      }
+      const user = findUser(store, pendingInvite.email);
+      if (!user) {
+        setUsrMsg('That login is no longer in the list.', true);
+        showResend(false);
+        pendingInvite = null;
+        return;
+      }
+      try {
+        const password = generatePassword();
+        const hashed = await hashPassword(password);
+        user.salt = hashed.salt;
+        user.hash = hashed.hash;
+        user.must_change_password = true;
+        writeStore(store);
+        const sent = await sendInviteEmail(pendingInvite.person_name, pendingInvite.email, password);
+        if (sent.status === 'sent') {
+          pendingInvite = null;
+          showResend(false);
+          setUsrMsg('Login created. The password was sent to the email address. NavOptix does not show the password again.');
+        } else {
+          showResend(true);
+          setUsrMsg('Login created. The email was not sent. NavOptix does not show the password again.', true);
+        }
+      } catch (err) {
+        setUsrMsg('Could not reach the NavOptix backend', true);
       }
     }
     function deleteLogin(username) {
       if (!canEdit()) return;
-      if (current && current.username === username) {
+      if (current && loginId(current).toLowerCase() === String(username || '').toLowerCase()) {
         setUsrMsg('You cannot delete the account you are signed in as', true);
         return;
       }
@@ -3513,22 +3656,46 @@
         setUsrMsg('Analyst login is not configured on this server', true);
         return;
       }
-      store.users = store.users.filter(function(u) { return u.username !== username; });
+      store.users = store.users.filter(function(u) { return loginId(u).toLowerCase() !== String(username || '').toLowerCase(); });
       writeStore(store);
       setUsrMsg('Login removed.');
       renderUsers();
     }
+    function showPasswordChange(on, force) {
+      document.body.classList.toggle('needs-password-change', !!on);
+      const el = document.getElementById('change-pass');
+      if (el) el.setAttribute('aria-hidden', on ? 'false' : 'true');
+      const cancel = document.getElementById('cp-cancel');
+      if (cancel) cancel.hidden = !!force;
+      const msg = document.getElementById('cp-msg');
+      if (msg) msg.textContent = '';
+    }
     function enterDesk(user) {
-      current = { username: user.username, role: user.role, client_id: user.client_id || null };
+      current = {
+        username: loginId(user),
+        email: user.email || user.username,
+        display_name: user.display_name || '',
+        role: user.role,
+        client_id: user.client_id || null,
+        must_change_password: !!user.must_change_password
+      };
       writeSession(current);
       writeLock({ fails: 0 });
-      showLogin(false);
-      paintHeader();
-      renderVessels();
-      closeUsers();
       const pass = document.getElementById('al-pass');
       if (pass) pass.value = '';
       setMsg('');
+      if (current.must_change_password) {
+        showLogin(false);
+        showPasswordChange(true, true);
+        document.body.classList.add('needs-login');
+        return;
+      }
+      showPasswordChange(false, false);
+      showLogin(false);
+      document.body.classList.remove('needs-login');
+      paintHeader();
+      renderVessels();
+      closeUsers();
       if (isUser()) {
         const first = vesselsFor(current)[0];
         if (first) openVessel(first.id);
@@ -3542,17 +3709,63 @@
       closeUsers();
       paintHeader();
       clearDesk();
+      showPasswordChange(false, false);
       showLogin(true);
       setupMode = false;
       const sub = document.getElementById('al-sub');
       const btn = document.getElementById('al-submit');
-      if (sub) sub.textContent = 'Sign in with your username and password.';
+      if (sub) sub.textContent = 'Sign in with your email and password.';
       if (btn) btn.textContent = 'Sign in';
+      const nameWrap = document.getElementById('al-name-label');
+      const nameEl = document.getElementById('al-name');
+      if (nameWrap) nameWrap.hidden = true;
+      if (nameEl) { nameEl.hidden = true; nameEl.required = false; nameEl.value = ''; }
       const userEl = document.getElementById('al-user');
       const passEl = document.getElementById('al-pass');
       if (userEl) userEl.value = '';
       if (passEl) passEl.value = '';
       setMsg('');
+    }
+    async function submitPasswordChange(ev) {
+      ev.preventDefault();
+      const msg = document.getElementById('cp-msg');
+      if (msg) msg.textContent = '';
+      if (!current) return;
+      const currentPass = document.getElementById('cp-current').value || '';
+      const nextPass = document.getElementById('cp-new').value || '';
+      const confirmPass = document.getElementById('cp-confirm').value || '';
+      if (!nextPass || nextPass !== confirmPass) {
+        if (msg) msg.textContent = 'The new passwords do not match.';
+        return;
+      }
+      const store = readStore();
+      if (!store) {
+        if (msg) msg.textContent = 'Analyst login is not configured on this server';
+        return;
+      }
+      const user = findUser(store, loginId(current));
+      if (!user) {
+        if (msg) msg.textContent = 'Invalid username or password';
+        return;
+      }
+      try {
+        const hashed = await hashPassword(currentPass, user.salt);
+        if (hashed.hash !== user.hash) {
+          if (msg) msg.textContent = 'Invalid username or password';
+          return;
+        }
+        const next = await hashPassword(nextPass);
+        user.salt = next.salt;
+        user.hash = next.hash;
+        user.must_change_password = false;
+        writeStore(store);
+        document.getElementById('cp-current').value = '';
+        document.getElementById('cp-new').value = '';
+        document.getElementById('cp-confirm').value = '';
+        enterDesk(user);
+      } catch (err) {
+        if (msg) msg.textContent = 'Sign-in could not be completed. Try again.';
+      }
     }
     async function submitLogin(ev) {
       ev.preventDefault();
@@ -3564,6 +3777,7 @@
       }
       const username = (document.getElementById('al-user').value || '').trim();
       const password = document.getElementById('al-pass').value || '';
+      const personName = (document.getElementById('al-name') && document.getElementById('al-name').value || '').trim();
       const store = readStore();
       if (!store) {
         setMsg('Analyst login is not configured on this server');
@@ -3575,13 +3789,27 @@
       }
       try {
         if (setupMode) {
-          if (!username || !password) return;
+          if (!personName || !username || !password) return;
+          if (!validEmail(username)) {
+            setMsg('Enter a valid email address.');
+            return;
+          }
           const hashed = await hashPassword(password);
-          writeStore({ users: [{ username: username, salt: hashed.salt, hash: hashed.hash, role: 'analyst', client_id: null }] });
-          enterDesk({ username: username, role: 'analyst', client_id: null });
+          const first = {
+            username: username,
+            email: username,
+            display_name: personName,
+            salt: hashed.salt,
+            hash: hashed.hash,
+            role: 'analyst',
+            client_id: null,
+            must_change_password: false
+          };
+          writeStore({ users: [first] });
+          enterDesk(first);
           return;
         }
-        const found = store.users.find(function(u) { return u.username.toLowerCase() === username.toLowerCase(); });
+        const found = findUser(store, username);
         if (!found) {
           lock.fails += 1;
           writeLock(lock);
@@ -3611,6 +3839,17 @@
       if (closeBtn) closeBtn.onclick = closeUsers;
       const createBtn = document.getElementById('usr-create');
       if (createBtn) createBtn.onclick = function() { createLogin(); };
+      const resendBtn = document.getElementById('usr-resend');
+      if (resendBtn) resendBtn.onclick = function() { resendInvite(); };
+      const passBtn = document.getElementById('hdr-password');
+      if (passBtn) passBtn.onclick = function() { if (current) showPasswordChange(true, false); };
+      const cpForm = document.getElementById('cp-form');
+      if (cpForm) cpForm.addEventListener('submit', submitPasswordChange);
+      const cpCancel = document.getElementById('cp-cancel');
+      if (cpCancel) cpCancel.onclick = function() {
+        if (current && current.must_change_password) return;
+        showPasswordChange(false, false);
+      };
       const roleSel = document.getElementById('usr-role');
       if (roleSel) roleSel.onchange = syncClientWrap;
       fillClientSelect();
@@ -3626,14 +3865,20 @@
       if (setupMode) {
         const sub = document.getElementById('al-sub');
         const btn = document.getElementById('al-submit');
-        if (sub) sub.textContent = 'Create the first Admin username and password.';
+        const nameWrap = document.getElementById('al-name-label');
+        const nameEl = document.getElementById('al-name');
+        if (sub) sub.textContent = 'Create the first Admin with your name, email, and password.';
         if (btn) btn.textContent = 'Create Admin';
+        if (nameWrap) nameWrap.hidden = false;
+        if (nameEl) { nameEl.hidden = false; nameEl.required = true; }
       }
       const sess = readSession();
-      if (sess && store.users.some(function(u) { return u.username === sess.username && u.role === sess.role; })) {
-        const live = store.users.find(function(u) { return u.username === sess.username; });
-        enterDesk(live);
-        return;
+      if (sess && findUser(store, loginId(sess))) {
+        const live = findUser(store, loginId(sess));
+        if (live && live.role === sess.role) {
+          enterDesk(live);
+          return;
+        }
       }
       showLogin(true);
     }
