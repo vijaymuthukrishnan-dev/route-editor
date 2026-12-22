@@ -11,7 +11,9 @@
     * { box-sizing: border-box; margin: 0; padding: 0; font-family: system-ui, -apple-system, sans-serif; }
     html, body { width: 100%; height: 100%; overflow: hidden; background: #0f172a; color: #f8fafc; }
     body { display: flex; }
-    #sidebar { width: 410px; height: 100vh; background: #1e293b; border-right: 1px solid #334155; display: flex; flex-direction: column; z-index: 1000; flex-shrink: 0; }
+    #sidebar { width: 410px; height: 100vh; background: #1e293b; border-right: 1px solid #334155; display: flex; flex-direction: column; z-index: 1000; flex-shrink: 0; overflow-y: auto; overflow-x: hidden; min-height: 0; }
+    #sidebar > .header, #sidebar > #vessel-panel, #sidebar > .toolbar, #sidebar > .controls-grid,
+    #sidebar > .opt-panel, #sidebar > .stats-bar, #sidebar > .io-bar { flex-shrink: 0; }
     .header { padding: 12px 16px; background: #0f172a; border-bottom: 1px solid #334155; }
     .header h1 { font-size: 16px; font-weight: 700; color: #38bdf8; }
     .header p { font-size: 11px; color: #94a3b8; margin-top: 2px; line-height: 1.4; }
@@ -35,7 +37,7 @@
     .opt-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-top: 2px; }
     .stats-bar { padding: 7px 16px; background: #0f172a; font-size: 11px; display: flex; flex-wrap: wrap; gap: 6px; justify-content: space-between; border-bottom: 1px solid #334155; color: #38bdf8; font-weight: 600; }
     #opt-status { font-size: 11px; color: #a7f3d0; min-height: 14px; }
-    #wp-list { flex: 1; overflow-y: auto; padding: 8px 16px; display: flex; flex-direction: column; gap: 7px; }
+    #wp-list { flex: 1 1 auto; min-height: 140px; overflow-y: auto; padding: 8px 16px; display: flex; flex-direction: column; gap: 7px; }
     .wp-card { background: #0f172a; border: 1px solid #334155; border-radius: 6px; padding: 7px 9px; font-size: 12px; }
     .wp-card-top { display: flex; justify-content: space-between; align-items: center; margin-bottom: 5px; }
     .wp-card-top input { width: 145px; font-weight: 600; background: #1e293b; }
