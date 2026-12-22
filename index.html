@@ -3,294 +3,360 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Sea & Swell Wave Direction Map (Open-Meteo Marine)</title>
-
-  <!-- Leaflet CSS -->
-  <link
-    rel="stylesheet"
-    href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
-    integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY="
-    crossorigin=""
-  />
-
+  <title>OpenSeaMap ECDIS Route Editor + Sea & Swell Vectors</title>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css" />
+  <script src="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@turf/turf@6/turf.min.js"></script>
   <style>
-    * { box-sizing: border-box; margin: 0; padding: 0; }
-    body, html { height: 100%; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
-    #map { height: 100%; width: 100%; background: #0d1b2a; }
-
-    .control-panel {
-      position: absolute;
-      top: 14px;
-      right: 14px;
-      z-index: 1000;
-      background: rgba(15, 23, 42, 0.92);
-      color: #f8fafc;
-      padding: 14px 16px;
-      border-radius: 10px;
-      width: 260px;
-      box-shadow: 0 4px 18px rgba(0,0,0,0.4);
-      border: 1px solid rgba(148, 163, 184, 0.25);
-      font-size: 13px;
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: system-ui, -apple-system, sans-serif; }
+    html, body { width: 100%; height: 100%; overflow: hidden; background: #0f172a; color: #f8fafc; }
+    body { display: flex; }
+    #sidebar { width: 410px; height: 100vh; background: #1e293b; border-right: 1px solid #334155; display: flex; flex-direction: column; z-index: 1000; flex-shrink: 0; }
+    .header { padding: 12px 16px; background: #0f172a; border-bottom: 1px solid #334155; }
+    .header h1 { font-size: 15px; font-weight: 700; color: #38bdf8; }
+    .header p { font-size: 11px; color: #94a3b8; margin-top: 2px; }
+    .toolbar { display: flex; flex-wrap: wrap; gap: 6px; padding: 8px 16px; border-bottom: 1px solid #334155; }
+    button, select, input[type="number"], input[type="text"] {
+      background: #334155; color: #f8fafc; border: 1px solid #475569; border-radius: 4px; padding: 5px 8px; font-size: 12px; cursor: pointer;
     }
-    .control-panel h3 {
-      font-size: 14px;
-      margin-bottom: 10px;
-      color: #38bdf8;
+    button.primary { background: #0284c7; border-color: #0369a1; font-weight: 600; }
+    button.accent { background: #059669; border-color: #047857; font-weight: 600; }
+    .controls-grid, .opt-panel, .wave-panel { padding: 8px 16px; border-bottom: 1px solid #334155; font-size: 11px; display: flex; flex-direction: column; gap: 6px; }
+    .controls-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 8px; }
+    .controls-grid label, .opt-grid label { display: flex; flex-direction: column; gap: 2px; color: #cbd5e1; }
+    .opt-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 8px; }
+    .opt-title { font-weight: 700; color: #38bdf8; display: flex; justify-content: space-between; align-items: center; }
+    .wave-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+    .wave-check { display: flex; align-items: center; gap: 5px; cursor: pointer; color: #e2e8f0; }
+    .swatch { width: 10px; height: 10px; border-radius: 2px; display: inline-block; }
+    .stats-bar { padding: 7px 16px; background: #0f172a; font-size: 11px; display: flex; flex-wrap: wrap; gap: 6px; justify-content: space-between; border-bottom: 1px solid #334155; color: #38bdf8; font-weight: 600; }
+    #wp-list { flex: 1; overflow-y: auto; padding: 8px 16px; display: flex; flex-direction: column; gap: 6px; }
+    .wp-card { background: #0f172a; border: 1px solid #334155; border-radius: 6px; padding: 7px 9px; font-size: 12px; }
+    .io-bar { padding: 8px 16px; background: #0f172a; border-top: 1px solid #334155; display: flex; gap: 6px; }
+    .io-bar button, .io-bar label { flex: 1; text-align: center; background: #334155; border: 1px solid #475569; border-radius: 4px; padding: 6px; font-size: 12px; cursor: pointer; }
+    #map-container { position: relative; flex: 1; height: 100vh; }
+    #map { width: 100%; height: 100%; background: #0b132b; }
+    #windy-canvas { position: absolute; top: 0; left: 0; width: 100%; height: 100%; pointer-events: none; z-index: 450; }
+    .arrow-icon { display: flex; align-items: center; justify-content: center; background: transparent; border: none; }
+    #current-legend {
+      position: absolute; bottom: 26px; right: 12px; z-index: 1000;
+      background: rgba(15, 23, 42, 0.92); border: 1px solid #334155; border-radius: 6px;
+      padding: 6px 10px; font-size: 11px; color: #e2e8f0; display: none;
     }
-    .control-row {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      margin-bottom: 8px;
-    }
-    .legend-item {
-      display: flex;
-      align-items: center;
-      gap: 8px;
-      cursor: pointer;
-    }
-    .swatch {
-      width: 14px;
-      height: 14px;
-      border-radius: 3px;
-      display: inline-block;
-    }
-    .btn {
-      width: 100%;
-      margin-top: 8px;
-      padding: 7px 10px;
-      background: #0284c7;
-      color: #fff;
-      border: none;
-      border-radius: 6px;
-      cursor: pointer;
-      font-weight: 600;
-      font-size: 12px;
-    }
-    .btn:hover { background: #0369a1; }
-    .status {
-      margin-top: 8px;
-      font-size: 11px;
-      color: #94a3b8;
-      line-height: 1.4;
-    }
-    .arrow-icon {
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      background: transparent;
-      border: none;
-    }
-    .note {
-      margin-top: 8px;
-      font-size: 10px;
-      color: #64748b;
-      border-top: 1px solid rgba(148, 163, 184, 0.15);
-      padding-top: 6px;
-    }
+    .legend-bar { width: 150px; height: 8px; border-radius: 4px; margin-top: 4px; background: linear-gradient(90deg, #0284c7, #10b981, #facc15, #f97316, #ef4444); }
   </style>
 </head>
 <body>
-  <div id="map"></div>
-
-  <div class="control-panel">
-    <h3>Wave & Swell Vectors</h3>
-
-    <div class="control-row">
-      <label class="legend-item">
-        <input type="checkbox" id="toggle-wind-wave" checked />
-        <span class="swatch" style="background:#38bdf8;"></span>
-        <span>Sea Waves (Wind Wave)</span>
-      </label>
+<div id="sidebar">
+  <div class="header">
+    <h1>OpenSeaMap Route Editor + Wave Vectors</h1>
+    <p>Click map to add WPs &bull; Drag to edit &bull; Right-click to delete</p>
+  </div>
+  <div class="toolbar">
+    <button onclick="clearRoute()" style="color:#fca5a5;">Clear All</button>
+    <button class="primary" onclick="fitRoute()">Fit Route</button>
+  </div>
+  <div class="controls-grid">
+    <label>Default Leg Mode
+      <select id="default-mode" onchange="renderAll()">
+        <option value="RL">Rhumb Line (RL)</option>
+        <option value="GC">Great Circle (GC)</option>
+      </select>
+    </label>
+    <label>Service Speed (kn)
+      <input type="number" id="vessel-speed" value="14" min="1" max="45" step="0.5" onchange="renderAll()" />
+    </label>
+    <label style="grid-column: span 2;">Route Name
+      <input type="text" id="route-name" value="Voyage_Plan_01" />
+    </label>
+  </div>
+  <div class="wave-panel">
+    <div class="opt-title">
+      <span>Sea &amp; Swell Wave Arrows (Open-Meteo / Copernicus)</span>
+      <button type="button" onclick="fetchWaveArrows()" style="padding:2px 7px; font-size:10px;">Refresh</button>
     </div>
-
-    <div class="control-row">
-      <label class="legend-item">
-        <input type="checkbox" id="toggle-swell" checked />
-        <span class="swatch" style="background:#fb923c;"></span>
-        <span>Swell Waves</span>
-      </label>
-    </div>
-
-    <div class="control-row">
-      <label for="grid-density">Grid Density</label>
-      <select id="grid-density" style="background:#1e293b;color:#fff;border:1px solid #475569;border-radius:4px;padding:2px 6px;">
-        <option value="5">5 × 5 (Fast)</option>
-        <option value="6" selected>6 × 6 (Default)</option>
-        <option value="8">8 × 8 (Dense)</option>
+    <div class="wave-row">
+      <label class="wave-check"><input type="checkbox" id="toggle-sea-waves" onchange="toggleWaveLayers()" /> <span class="swatch" style="background:#38bdf8;"></span>Sea Waves</label>
+      <label class="wave-check"><input type="checkbox" id="toggle-swell-waves" onchange="toggleWaveLayers()" /> <span class="swatch" style="background:#fb923c;"></span>Swell Waves</label>
+      <select id="wave-grid" onchange="fetchWaveArrows()" style="padding:2px 5px; font-size:10px;">
+        <option value="4">4&times;4</option>
+        <option value="6" selected>6&times;6</option>
+        <option value="8">8&times;8</option>
       </select>
     </div>
-
-    <button class="btn" id="refresh-btn">Refresh Waves for Current View</button>
-    <div class="status" id="status">Loading wave data from Open-Meteo Marine API...</div>
-    <div class="note">
-      Data: Free Open-Meteo Marine API (includes Copernicus / ECMWF / DWD wave models). No API key required.<br/>
-      Arrows point in the direction waves are traveling (meteorological "from" + 180°).
-    </div>
+    <div id="wave-status" style="font-size:10px; color:#94a3b8;">Off &bull; Toggle Sea/Swell Waves to overlay arrows.</div>
   </div>
+  <div class="stats-bar">
+    <span id="stat-wps">WPs: 0</span>
+    <span id="stat-dist">Dist: 0.0 NM</span>
+    <span id="stat-eta">ETA: 0.0 h</span>
+  </div>
+  <div id="wp-list"></div>
+  <div class="io-bar">
+    <button class="primary" onclick="exportRTZ()">Export .RTZ</button>
+    <button class="primary" onclick="exportGPX()">Export .GPX</button>
+    <button class="primary" onclick="exportCSV()">Export .CSV</button>
+    <label>Import<input type="file" accept=".rtz,.gpx,.csv" style="display:none" onchange="handleImport(event)" /></label>
+  </div>
+</div>
+<div id="map-container">
+  <div id="map"></div>
+  <canvas id="windy-canvas"></canvas>
+  <div id="current-legend">
+    <div id="current-status"><b>Ocean Surface Currents (kt)</b></div>
+    <div class="legend-bar"></div>
+  </div>
+</div>
+<script>
+  const osmBase = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { attribution: '&copy; OpenStreetMap' });
+  const cartoDark = L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', { attribution: '&copy; OpenStreetMap, &copy; CARTO' });
+  const openSeaMap = L.tileLayer('https://tiles.openseamap.org/seamark/{z}/{x}/{y}.png', { attribution: '&copy; OpenSeaMap' });
+  const aisDensityLayer = L.tileLayer.wms('https://gmtds.maplarge.com/ogc/wms', {
+    layers: 'ais:density', format: 'image/png', transparent: true, opacity: 0.65, attribution: 'AIS Density &copy; GMTDS'
+  });
 
-  <!-- Leaflet JS -->
-  <script
-    src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
-    integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo="
-    crossorigin=""
-  ></script>
+  const seaWaveLayer = L.layerGroup();
+  const swellWaveLayer = L.layerGroup();
+  const windyToggleLayer = L.layerGroup();
+  const routeLayer = L.layerGroup();
 
-  <script>
-    // Initialize map centered on the Arabian Sea / Indian Ocean (pan/zoom anywhere!)
-    const map = L.map("map", {
-      center: [12.0, 68.0],
-      zoom: 5,
-      minZoom: 2,
-      maxZoom: 12
-    });
+  const map = L.map('map', { center: [12.97, 74.80], zoom: 5, layers: [osmBase, openSeaMap, routeLayer] });
 
-    // Dark maritime-friendly basemap
-    L.tileLayer("https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png", {
-      attribution: '&copy; OpenStreetMap contributors &copy; CARTO | Wave Data: Open-Meteo Marine',
-      subdomains: "abcd",
-      maxZoom: 19
-    }).addTo(map);
-
-    const windWaveLayer = L.layerGroup().addTo(map);
-    const swellLayer = L.layerGroup().addTo(map);
-
-    const statusEl = document.getElementById("status");
-    const toggleWindWave = document.getElementById("toggle-wind-wave");
-    const toggleSwell = document.getElementById("toggle-swell");
-    const gridDensityEl = document.getElementById("grid-density");
-    const refreshBtn = document.getElementById("refresh-btn");
-
-    toggleWindWave.addEventListener("change", () => {
-      toggleWindWave.checked ? map.addLayer(windWaveLayer) : map.removeLayer(windWaveLayer);
-    });
-    toggleSwell.addEventListener("change", () => {
-      toggleSwell.checked ? map.addLayer(swellLayer) : map.removeLayer(swellLayer);
-    });
-
-    // Create an SVG arrow icon rotated to the wave's "going toward" direction
-    function createArrowIcon(directionFromDeg, heightM, color) {
-      // Open-Meteo returns direction waves are COMING FROM (0° = from North).
-      // Add 180° so the arrow points where the wave is TRAVELING TO.
-      const travelDeg = (directionFromDeg + 180) % 360;
-      const size = Math.max(20, Math.min(44, 18 + (heightM || 0) * 4));
-
-      const svg = `
-        <svg width="${size}" height="${size}" viewBox="0 0 24 24"
-             style="transform: rotate(${travelDeg}deg); filter: drop-shadow(0 0 2px rgba(0,0,0,0.85));">
-          <path d="M12 2 L19 19 L12 15 L5 19 Z" fill="${color}" stroke="#0f172a" stroke-width="1"/>
-        </svg>
-      `;
-
-      return L.divIcon({
-        className: "arrow-icon",
-        html: svg,
-        iconSize: [size, size],
-        iconAnchor: [size / 2, size / 2]
-      });
+  L.control.layers(
+    { 'OpenStreetMap (Free)': osmBase, 'Dark Nautical (CARTO)': cartoDark },
+    {
+      'OpenSeaMap Seamarks': openSeaMap,
+      'AIS Traffic Density': aisDensityLayer,
+      'Sea Waves (Arrows)': seaWaveLayer,
+      'Swell Waves (Arrows)': swellWaveLayer,
+      'Ocean Currents (Streamlines)': windyToggleLayer
     }
+  ).addTo(map);
 
-    // Build a lat/lon grid inside the current map viewport
-    function buildGrid(bounds, n) {
-      const south = Math.max(-80, bounds.getSouth());
-      const north = Math.min(80, bounds.getNorth());
-      const west = bounds.getWest();
-      const east = bounds.getEast();
+  // Windy-style current canvas
+  const canvas = document.getElementById('windy-canvas');
+  const ctx = canvas.getContext('2d');
+  let currentGrid = null, particles = [], animId = null, fetchTimer = null, waveTimer = null;
 
-      const latStep = (north - south) / (n + 1);
-      const lonStep = (east - west) / (n + 1);
+  function resizeCanvas() {
+    const r = document.getElementById('map-container').getBoundingClientRect();
+    canvas.width = Math.max(1, r.width);
+    canvas.height = Math.max(1, r.height);
+  }
+  window.addEventListener('resize', resizeCanvas);
+  resizeCanvas();
 
-      const points = [];
-      for (let i = 1; i <= n; i++) {
-        for (let j = 1; j <= n; j++) {
-          const lat = +(south + i * latStep).toFixed(2);
-          // Normalize longitude to [-180, 180]
-          let lon = +(west + j * lonStep).toFixed(2);
-          while (lon > 180) lon -= 360;
-          while (lon < -180) lon += 360;
-          points.push({ lat, lon });
+  function initParticles() {
+    particles = Array.from({ length: 1400 }, () => ({
+      x: Math.random() * canvas.width,
+      y: Math.random() * canvas.height,
+      age: Math.floor(Math.random() * 70),
+      maxAge: 45 + Math.floor(Math.random() * 45)
+    }));
+  }
+
+  function animateCurrents() {
+    if (!map.hasLayer(windyToggleLayer)) return;
+    ctx.globalCompositeOperation = 'destination-in';
+    ctx.fillStyle = 'rgba(0,0,0,0.90)';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.globalCompositeOperation = 'source-over';
+    ctx.lineWidth = 1.8;
+    if (currentGrid) {
+      for (const p of particles) {
+        p.age++;
+        if (p.age > p.maxAge) { p.x = Math.random() * canvas.width; p.y = Math.random() * canvas.height; p.age = 0; continue; }
+        const ll = map.containerPointToLatLng([p.x, p.y]);
+        const r = Math.max(0, Math.min(currentGrid.rows - 1, Math.round(((ll.lat - currentGrid.s) / (currentGrid.n - currentGrid.s)) * (currentGrid.rows - 1))));
+        const c = Math.max(0, Math.min(currentGrid.cols - 1, Math.round(((ll.lng - currentGrid.w) / (currentGrid.e - currentGrid.w)) * (currentGrid.cols - 1))));
+        const u = currentGrid.u[r]?.[c], v = currentGrid.v[r]?.[c];
+        if (u == null || v == null) { p.x = Math.random() * canvas.width; p.y = Math.random() * canvas.height; p.age = 0; continue; }
+        const spd = Math.hypot(u, v);
+        const boost = Math.max(1.5, 3.0 / Math.max(0.25, spd));
+        const nx = p.x + u * boost, ny = p.y - v * boost;
+        ctx.beginPath();
+        ctx.strokeStyle = spd < 0.5 ? '#38bdf8' : spd < 1.3 ? '#facc15' : '#f97316';
+        ctx.moveTo(p.x, p.y); ctx.lineTo(nx, ny); ctx.stroke();
+        p.x = nx; p.y = ny;
+      }
+    }
+    animId = requestAnimationFrame(animateCurrents);
+  }
+
+  async function fetchCurrents() {
+    const b = map.getBounds();
+    const rows = 5, cols = 6, coords = [];
+    for (let r = 0; r < rows; r++) {
+      const lat = b.getSouth() + ((b.getNorth() - b.getSouth()) * r) / (rows - 1);
+      for (let c = 0; c < cols; c++) {
+        const lng = ((((b.getWest() + ((b.getEast() - b.getWest()) * c) / (cols - 1) + 180) % 360) + 360) % 360) - 180;
+        coords.push({ r, c, lat: lat.toFixed(2), lng: lng.toFixed(2) });
+      }
+    }
+    const u = Array.from({ length: rows }, () => Array(cols).fill(null));
+    const v = Array.from({ length: rows }, () => Array(cols).fill(null));
+    try {
+      const url = 'https://marine-api.open-meteo.com/v1/marine?latitude=' + coords.map(x => x.lat).join(',') +
+        '&longitude=' + coords.map(x => x.lng).join(',') + '&current=ocean_current_velocity,ocean_current_direction&velocity_unit=kn';
+      const res = await fetch(url);
+      const data = await res.json();
+      (Array.isArray(data) ? data : [data]).forEach((pt, idx) => {
+        const meta = coords[idx], cur = pt?.current;
+        if (meta && cur?.ocean_current_velocity != null && cur?.ocean_current_direction != null) {
+          const rad = (cur.ocean_current_direction * Math.PI) / 180;
+          u[meta.r][meta.c] = cur.ocean_current_velocity * Math.sin(rad);
+          v[meta.r][meta.c] = cur.ocean_current_velocity * Math.cos(rad);
         }
-      }
-      return points;
-    }
+      });
+      currentGrid = { rows, cols, s: b.getSouth(), n: b.getNorth(), w: b.getWest(), e: b.getEast(), u, v };
+      if (!particles.length) initParticles();
+    } catch (_) {}
+  }
 
-    // Fetch current wind waves and swell waves in a single batch call
-    async function loadWaves() {
-      const n = parseInt(gridDensityEl.value, 10);
-      const bounds = map.getBounds();
-      const points = buildGrid(bounds, n);
+  // Sea & Swell arrows (Open-Meteo / Copernicus)
+  function createArrowIcon(fromDeg, heightM, color) {
+    const deg = ((Number(fromDeg) || 0) + 180) % 360;
+    const size = Math.max(18, Math.min(38, 16 + (Number(heightM) || 0) * 3.5));
+    return L.divIcon({
+      className: 'arrow-icon',
+      html: `<svg width="${size}" height="${size}" viewBox="0 0 24 24" style="transform:rotate(${deg}deg);filter:drop-shadow(0 0 2px rgba(0,0,0,0.9));"><path d="M12 2 L19 19 L12 15 L5 19 Z" fill="${color}" stroke="#0f172a" stroke-width="1"/></svg>`,
+      iconSize: [size, size], iconAnchor: [size / 2, size / 2]
+    });
+  }
 
-      const lats = points.map(p => p.lat).join(",");
-      const lons = points.map(p => p.lon).join(",");
+  function toggleWaveLayers() {
+    const showSea = document.getElementById('toggle-sea-waves').checked;
+    const showSwell = document.getElementById('toggle-swell-waves').checked;
+    showSea ? map.addLayer(seaWaveLayer) : map.removeLayer(seaWaveLayer);
+    showSwell ? map.addLayer(swellWaveLayer) : map.removeLayer(swellWaveLayer);
+    if (showSea || showSwell) fetchWaveArrows();
+    else document.getElementById('wave-status').textContent = 'Off • Toggle Sea/Swell Waves to overlay arrows.';
+  }
 
-      const url = `https://marine-api.open-meteo.com/v1/marine?latitude=${lats}&longitude=${lons}&current=wave_height,wave_direction,wave_period,wind_wave_height,wind_wave_direction,wind_wave_period,swell_wave_height,swell_wave_direction,swell_wave_period&timezone=UTC`;
-
-      statusEl.textContent = `Fetching ${points.length} grid points...`;
-      windWaveLayer.clearLayers();
-      swellLayer.clearLayers();
-
-      try {
-        const res = await fetch(url);
-        if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        const data = await res.json();
-        const results = Array.isArray(data) ? data : [data];
-
-        let seaCount = 0;
-        let swellCount = 0;
-
-        results.forEach((item, idx) => {
-          const c = item && item.current;
-          if (!c) return;
-          const { lat, lon } = points[idx];
-
-          // Sea Waves (Wind Wave) — fallback to combined wave if wind_wave is null
-          const wDir = c.wind_wave_direction ?? c.wave_direction;
-          const wHgt = c.wind_wave_height ?? c.wave_height;
-          const wPer = c.wind_wave_period ?? c.wave_period;
-
-          if (wDir !== null && wDir !== undefined && wHgt !== null && wHgt !== undefined) {
-            const marker = L.marker([lat, lon], {
-              icon: createArrowIcon(wDir, wHgt, "#38bdf8")
-            }).bindPopup(`
-              <b>Sea Wave (Wind Wave)</b><br/>
-              Pos: ${lat.toFixed(2)}°, ${lon.toFixed(2)}°<br/>
-              Height: <b>${wHgt.toFixed(2)} m</b><br/>
-              Period: ${wPer ? wPer.toFixed(1) + " s" : "N/A"}<br/>
-              Dir (from): ${Math.round(wDir)}°
-            `);
-            windWaveLayer.addLayer(marker);
-            seaCount++;
-          }
-
-          // Swell Waves (slightly offset so both arrows remain visible)
-          if (c.swell_wave_direction !== null && c.swell_wave_direction !== undefined &&
-              c.swell_wave_height !== null && c.swell_wave_height !== undefined) {
-            const marker = L.marker([lat + 0.08, lon + 0.08], {
-              icon: createArrowIcon(c.swell_wave_direction, c.swell_wave_height, "#fb923c")
-            }).bindPopup(`
-              <b>Swell Wave</b><br/>
-              Pos: ${lat.toFixed(2)}°, ${lon.toFixed(2)}°<br/>
-              Height: <b>${c.swell_wave_height.toFixed(2)} m</b><br/>
-              Period: ${c.swell_wave_period ? c.swell_wave_period.toFixed(1) + " s" : "N/A"}<br/>
-              Dir (from): ${Math.round(c.swell_wave_direction)}°
-            `);
-            swellLayer.addLayer(marker);
-            swellCount++;
-          }
-        });
-
-        const now = new Date().toISOString().slice(11, 16);
-        statusEl.textContent = `Updated ${now} UTC — ${seaCount} sea wave, ${swellCount} swell arrows.`;
-      } catch (err) {
-        statusEl.textContent = `Error loading wave data: ${err.message}`;
+  async function fetchWaveArrows() {
+    const showSea = document.getElementById('toggle-sea-waves').checked;
+    const showSwell = document.getElementById('toggle-swell-waves').checked;
+    seaWaveLayer.clearLayers(); swellWaveLayer.clearLayers();
+    if (!showSea && !showSwell) return;
+    const n = parseInt(document.getElementById('wave-grid').value, 10) || 6;
+    const b = map.getBounds(), pts = [];
+    for (let i = 1; i <= n; i++) {
+      const lat = +(b.getSouth() + (i * (b.getNorth() - b.getSouth())) / (n + 1)).toFixed(2);
+      for (let j = 1; j <= n; j++) {
+        const lng = +(((((b.getWest() + (j * (b.getEast() - b.getWest())) / (n + 1) + 180) % 360) + 360) % 360) - 180).toFixed(2);
+        pts.push({ lat, lng });
       }
     }
+    const statusEl = document.getElementById('wave-status');
+    statusEl.textContent = `Fetching ${pts.length} wave vectors...`;
+    try {
+      const url = 'https://marine-api.open-meteo.com/v1/marine?latitude=' + pts.map(p => p.lat).join(',') +
+        '&longitude=' + pts.map(p => p.lng).join(',') +
+        '&current=wave_height,wave_direction,wave_period,wind_wave_height,wind_wave_direction,wind_wave_period,swell_wave_height,swell_wave_direction,swell_wave_period&timezone=UTC';
+      const res = await fetch(url);
+      const data = await res.json();
+      let seaCount = 0, swellCount = 0;
+      (Array.isArray(data) ? data : [data]).forEach((item, idx) => {
+        const c = item?.current, pt = pts[idx];
+        if (!c || !pt) return;
+        const wDir = c.wind_wave_direction ?? c.wave_direction, wH = c.wind_wave_height ?? c.wave_height;
+        if (showSea && wDir != null && wH != null) {
+          seaWaveLayer.addLayer(L.marker([pt.lat, pt.lng], { icon: createArrowIcon(wDir, wH, '#38bdf8') }).bindPopup(`<b>Sea Wave</b><br/>H: ${Number(wH).toFixed(2)} m | From: ${Math.round(wDir)}°`));
+          seaCount++;
+        }
+        if (showSwell && c.swell_wave_direction != null && c.swell_wave_height != null) {
+          swellWaveLayer.addLayer(L.marker([pt.lat + 0.06, pt.lng + 0.06], { icon: createArrowIcon(c.swell_wave_direction, c.swell_wave_height, '#fb923c') }).bindPopup(`<b>Swell Wave</b><br/>H: ${Number(c.swell_wave_height).toFixed(2)} m | From: ${Math.round(c.swell_wave_direction)}°`));
+          swellCount++;
+        }
+      });
+      statusEl.textContent = `${new Date().toISOString().slice(11, 16)} UTC • ${seaCount} sea, ${swellCount} swell arrows.`;
+    } catch (e) { statusEl.textContent = 'Wave API error: ' + e.message; }
+  }
 
-    refreshBtn.addEventListener("click", loadWaves);
-    gridDensityEl.addEventListener("change", loadWaves);
+  map.on('overlayadd', e => {
+    if (e.layer === windyToggleLayer) { document.getElementById('current-legend').style.display = 'block'; resizeCanvas(); initParticles(); animateCurrents(); fetchCurrents(); }
+    if (e.layer === seaWaveLayer) { document.getElementById('toggle-sea-waves').checked = true; fetchWaveArrows(); }
+    if (e.layer === swellWaveLayer) { document.getElementById('toggle-swell-waves').checked = true; fetchWaveArrows(); }
+  });
+  map.on('overlayremove', e => {
+    if (e.layer === windyToggleLayer) { document.getElementById('current-legend').style.display = 'none'; cancelAnimationFrame(animId); ctx.clearRect(0, 0, canvas.width, canvas.height); }
+    if (e.layer === seaWaveLayer) { document.getElementById('toggle-sea-waves').checked = false; }
+    if (e.layer === swellWaveLayer) { document.getElementById('toggle-swell-waves').checked = false; }
+  });
+  map.on('moveend', () => {
+    if (map.hasLayer(windyToggleLayer)) { clearTimeout(fetchTimer); fetchTimer = setTimeout(fetchCurrents, 350); }
+    if (map.hasLayer(seaWaveLayer) || map.hasLayer(swellWaveLayer)) { clearTimeout(waveTimer); waveTimer = setTimeout(fetchWaveArrows, 450); }
+  });
 
-    // Initial load
-    loadWaves();
-  </script>
+  // Waypoint editor
+  let waypoints = [];
+  map.on('click', e => {
+    waypoints.push({ name: 'WP' + String(waypoints.length + 1).padStart(2, '0'), lat: e.latlng.lat, lng: e.latlng.lng });
+    renderAll();
+  });
+  function clearRoute() { waypoints = []; renderAll(); }
+  function fitRoute() { if (waypoints.length) map.fitBounds(L.latLngBounds(waypoints.map(w => [w.lat, w.lng])), { padding: [40, 40] }); }
+  function renderAll() {
+    routeLayer.clearLayers();
+    const mode = document.getElementById('default-mode').value;
+    const spd = parseFloat(document.getElementById('vessel-speed').value) || 14;
+    let totalDist = 0;
+    for (let i = 0; i < waypoints.length - 1; i++) {
+      const a = turf.point([waypoints[i].lng, waypoints[i].lat]), b = turf.point([waypoints[i + 1].lng, waypoints[i + 1].lat]);
+      const d = mode === 'RL' ? turf.rhumbDistance(a, b, { units: 'nauticalmiles' }) : turf.distance(a, b, { units: 'nauticalmiles' });
+      totalDist += d;
+      const coords = mode === 'GC' ? turf.greatCircle(a, b, { npoints: 36 }).geometry.coordinates.map(c => [c[1], c[0]]) : [[waypoints[i].lat, waypoints[i].lng], [waypoints[i + 1].lat, waypoints[i + 1].lng]];
+      routeLayer.addLayer(L.polyline(coords, { color: mode === 'GC' ? '#f97316' : '#10b981', weight: 3 }));
+    }
+    waypoints.forEach((wp, i) => {
+      const m = L.circleMarker([wp.lat, wp.lng], { radius: 6, color: '#fff', fillColor: i === 0 ? '#16a34a' : '#2563eb', fillOpacity: 1, weight: 2 }).bindTooltip(wp.name);
+      m.on('contextmenu', e => { L.DomEvent.stopPropagation(e); waypoints.splice(i, 1); renderAll(); });
+      routeLayer.addLayer(m);
+    });
+    document.getElementById('stat-wps').textContent = 'WPs: ' + waypoints.length;
+    document.getElementById('stat-dist').textContent = 'Dist: ' + totalDist.toFixed(1) + ' NM';
+    document.getElementById('stat-eta').textContent = 'ETA: ' + (totalDist / spd).toFixed(1) + ' h';
+    const list = document.getElementById('wp-list');
+    list.innerHTML = waypoints.map((w, i) => `<div class="wp-card"><b>${i + 1}. ${w.name}</b> — ${w.lat.toFixed(4)}, ${w.lng.toFixed(4)}</div>`).join('');
+  }
+  function dl(content, name, mime) {
+    const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([content], { type: mime })); a.download = name; a.click();
+  }
+  function exportRTZ() {
+    const n = document.getElementById('route-name').value || 'Route';
+    const wps = waypoints.map((w, i) => `  <waypoint id="${i+1}" name="${w.name}"><position lat="${w.lat.toFixed(6)}" lon="${w.lng.toFixed(6)}" /></waypoint>`).join('\n');
+    dl(`<?xml version="1.0" encoding="UTF-8"?>\n<route version="1.2"><routeInfo routeName="${n}" /><waypoints>\n${wps}\n</waypoints></route>`, n + '.rtz', 'application/xml');
+  }
+  function exportGPX() {
+    const n = document.getElementById('route-name').value || 'Route';
+    const pts = waypoints.map(w => `  <rtept lat="${w.lat.toFixed(6)}" lon="${w.lng.toFixed(6)}"><name>${w.name}</name></rtept>`).join('\n');
+    dl(`<?xml version="1.0" encoding="UTF-8"?>\n<gpx version="1.1"><rte><name>${n}</name>\n${pts}\n</rte></gpx>`, n + '.gpx', 'application/gpx+xml');
+  }
+  function exportCSV() {
+    const n = document.getElementById('route-name').value || 'Route';
+    dl(['Index,Name,Latitude,Longitude', ...waypoints.map((w, i) => `${i+1},"${w.name}",${w.lat.toFixed(6)},${w.lng.toFixed(6)}`)].join('\n'), n + '.csv', 'text/csv');
+  }
+  function handleImport(ev) {
+    const f = ev.target.files[0]; if (!f) return;
+    const r = new FileReader();
+    r.onload = e => {
+      const txt = e.target.result;
+      if (f.name.endsWith('.csv')) {
+        waypoints = txt.trim().split(/\r?\n/).slice(1).map((l, i) => {
+          const c = l.split(','); return { name: (c[1] || 'WP'+(i+1)).replace(/"/g,''), lat: parseFloat(c[2]), lng: parseFloat(c[3]) };
+        }).filter(w => !isNaN(w.lat) && !isNaN(w.lng));
+      } else {
+        const xml = new DOMParser().parseFromString(txt, 'application/xml');
+        const nodes = [...xml.querySelectorAll('waypoint, rtept')];
+        waypoints = nodes.map((el, i) => {
+          const pos = el.querySelector('position');
+          return { name: el.getAttribute('name') || el.querySelector('name')?.textContent || 'WP'+(i+1), lat: parseFloat(pos ? pos.getAttribute('lat') : el.getAttribute('lat')), lng: parseFloat(pos ? pos.getAttribute('lon') : el.getAttribute('lon')) };
+        }).filter(w => !isNaN(w.lat) && !isNaN(w.lng));
+      }
+      renderAll(); fitRoute();
+    };
+    r.readAsText(f);
+  }
+</script>
 </body>
 </html>
