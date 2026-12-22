@@ -701,13 +701,26 @@
     const r = new FileReader();
     r.onload = function(e){
       const txt = e.target.result;
-      if (f.name.endsWith('.csv')) {
-        waypoints = txt.trim().split(/\r?\n/).slice(1).map(function(l,i){const c=l.split(','); return {id:String(i),name:(c[1]||'WP'+(i+1)).replace(/"/g,''),lat:parseFloat(c[2]),lng:parseFloat(c[3]),legType:'RL',xtePort:0.5,xteStbd:0.5,speed:14};}).filter(function(w){return !isNaN(w.lat)&&!isNaN(w.lng);});
+      if (f.name.toLowerCase().endsWith('.csv')) {
+        const rows = txt.trim().split(/\r?\n/).filter(Boolean);
+        const header = rows[0].split(',').map(function(h){ return h.trim().toLowerCase().replace(/"/g, ''); });
+        const hasLatLonHeader = header.includes('lat') && (header.includes('lon') || header.includes('lng'));
+        const lonIdx = header.indexOf('lon') >= 0 ? header.indexOf('lon') : header.indexOf('lng');
+        waypoints = rows.slice(1).map(function(l,i){
+          const c = l.split(',').map(function(s){ return s.trim().replace(/"/g, ''); });
+          const lat = hasLatLonHeader ? parseFloat(c[header.indexOf('lat')]) : parseFloat(c[2]);
+          const lng = hasLatLonHeader ? parseFloat(c[lonIdx]) : parseFloat(c[3]);
+          const name = hasLatLonHeader ? ('WP' + String(i + 1).padStart(2, '0')) : (c[1] || ('WP' + (i + 1)));
+          return {id:String(i),name:name,lat:lat,lng:lng,legType:'RL',xtePort:0.5,xteStbd:0.5,speed:14};
+        }).filter(function(w){return !isNaN(w.lat)&&!isNaN(w.lng);});
       } else {
         const xml = new DOMParser().parseFromString(txt, 'application/xml');
         waypoints = Array.from(xml.querySelectorAll('waypoint, rtept')).map(function(el,i){const pos=el.querySelector('position'); return {id:String(i),name:el.getAttribute('name')||'WP'+(i+1),lat:parseFloat(pos?pos.getAttribute('lat'):el.getAttribute('lat')),lng:parseFloat(pos?pos.getAttribute('lon'):el.getAttribute('lon')),legType:'RL',xtePort:0.5,xteStbd:0.5,speed:14};}).filter(function(w){return !isNaN(w.lat)&&!isNaN(w.lng);});
       }
       renderAll();
+      if (waypoints.length >= 2) {
+        map.fitBounds(L.latLngBounds(waypoints.map(function(w){ return [w.lat, w.lng]; })), { padding: [50, 50] });
+      }
     };
     r.readAsText(f);
   }
