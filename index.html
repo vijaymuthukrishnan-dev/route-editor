@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>OpenSeaMap ECDIS Route Editor + Sea &amp; Swell Vectors</title>
+  <title>OpenSeaMap ECDIS Route & Waypoint Editor</title>
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css" />
   <script src="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/@turf/turf@6/turf.min.js"></script>
@@ -33,12 +33,6 @@
     .opt-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 8px; }
     .opt-grid label { display: flex; flex-direction: column; gap: 2px; color: #cbd5e1; }
     .opt-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-top: 2px; }
-    .wave-panel { padding: 8px 16px; background: #131d2e; border-bottom: 1px solid #334155; display: flex; flex-direction: column; gap: 6px; font-size: 11px; }
-    .wave-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-    .wave-check { display: flex; align-items: center; gap: 5px; cursor: pointer; color: #e2e8f0; }
-    .wave-swatch { width: 10px; height: 10px; border-radius: 2px; display: inline-block; }
-    .arrow-icon { display: flex; align-items: center; justify-content: center; background: transparent; border: none; }
-    #wave-status { font-size: 10px; color: #94a3b8; }
     .stats-bar { padding: 7px 16px; background: #0f172a; font-size: 11px; display: flex; flex-wrap: wrap; gap: 6px; justify-content: space-between; border-bottom: 1px solid #334155; color: #38bdf8; font-weight: 600; }
     #opt-status { font-size: 11px; color: #a7f3d0; min-height: 14px; }
     #wp-list { flex: 1; overflow-y: auto; padding: 8px 16px; display: flex; flex-direction: column; gap: 7px; }
@@ -136,10 +130,10 @@
         <input type="number" id="vessel-speed" value="14" min="1" max="45" step="0.5" onchange="applyGlobalSpeed(this.value)" />
       </label>
       <label id="direct-n-wrap">Intermediate WPs (n)
-        <input type="number" id="direct-n" value="4" min="1" max="8" step="1" />
+        <input type="number" id="direct-n" value="4" min="1" max="8" step="1" title="3n + 1 search dimensions (Lat, Lon, Leg Speeds)" />
       </label>
       <label id="direct-eta-wrap">Target ETA (h, 0=Auto)
-        <input type="number" id="direct-eta" value="0" min="0" max="2000" step="1" />
+        <input type="number" id="direct-eta" value="0" min="0" max="2000" step="1" title="0 = auto-compute from baseline distance / service speed" />
       </label>
       <label id="direct-evals-wrap">DIRECT Max Evals
         <input type="number" id="direct-evals" value="2500" min="200" max="25000" step="250" />
@@ -148,10 +142,10 @@
         <input type="number" id="direct-srange" value="4" min="0" max="15" step="0.5" />
       </label>
       <label id="clearance-wrap">Coast Clearance (NM)
-        <input type="number" id="coast-clearance" value="3.0" min="0.2" max="30" step="0.5" />
+        <input type="number" id="coast-clearance" value="3.0" min="0.2" max="30" step="0.5" title="Safety buffer polygon expansion around coastlines (Voronoi-Visibility / Lazy Theta*)" />
       </label>
       <label id="draft-wrap">Draft / UKC Safety (m)
-        <input type="number" id="vessel-draft" value="11.5" min="1" max="30" step="0.5" />
+        <input type="number" id="vessel-draft" value="11.5" min="1" max="30" step="0.5" title="Vessel static draft; computes Barrass dynamic squat & fuel burn" />
       </label>
       <label>Traffic Penalty: <span id="lbl-traffic">0.5</span>
         <input type="range" id="weight-traffic" min="0" max="2" step="0.1" value="0.5" oninput="document.getElementById('lbl-traffic').textContent=this.value" />
@@ -169,24 +163,7 @@
         <input type="file" id="hazard-import" accept=".json,.geojson" style="display:none" onchange="handleHazardGeoJson(event)" />
       </label>
     </div>
-    <div id="opt-status">Ready &bull; All 6 routing algorithms + Sea/Swell wave arrows enabled.</div>
-  </div>
-
-  <div class="wave-panel">
-    <div class="opt-title">
-      <span>Sea &amp; Swell Wave Vectors (Open-Meteo / Copernicus)</span>
-      <button type="button" onclick="fetchWaveArrows()" style="padding:2px 7px; font-size:10px;">Refresh</button>
-    </div>
-    <div class="wave-row">
-      <label class="wave-check"><input type="checkbox" id="toggle-sea-waves" onchange="toggleWaveLayers()" /> <span class="wave-swatch" style="background:#38bdf8;"></span>Sea Waves</label>
-      <label class="wave-check"><input type="checkbox" id="toggle-swell-waves" onchange="toggleWaveLayers()" /> <span class="wave-swatch" style="background:#fb923c;"></span>Swell Waves</label>
-      <select id="wave-grid" onchange="fetchWaveArrows()" style="padding:2px 5px; font-size:10px;">
-        <option value="4">4&times;4</option>
-        <option value="6" selected>6&times;6</option>
-        <option value="8">8&times;8</option>
-      </select>
-    </div>
-    <div id="wave-status">Off &bull; Toggle Sea/Swell Waves to overlay Copernicus/Open-Meteo arrows.</div>
+    <div id="opt-status">Ready &bull; DIRECT (3n+1 dims) or Multi-Res A* available.</div>
   </div>
 
   <div class="stats-bar">
@@ -244,45 +221,61 @@
   function populatePortSelects() {
     const selA = document.getElementById('port-a');
     const selB = document.getElementById('port-b');
-    selA.innerHTML = ''; selB.innerHTML = '';
+    selA.innerHTML = '';
+    selB.innerHTML = '';
     PORTS.forEach(function(p, idx) {
-      const optA = document.createElement('option'); optA.value = String(idx); optA.textContent = p.name; selA.appendChild(optA);
-      const optB = document.createElement('option'); optB.value = String(idx); optB.textContent = p.name; selB.appendChild(optB);
+      const optA = document.createElement('option');
+      optA.value = String(idx);
+      optA.textContent = p.name;
+      selA.appendChild(optA);
+
+      const optB = document.createElement('option');
+      optB.value = String(idx);
+      optB.textContent = p.name;
+      selB.appendChild(optB);
     });
-    selA.value = '1'; selB.value = '2';
-  }
-  function toggleAlgoFields() {
-    const algo = document.getElementById('opt-algo').value;
-    const isDirect = algo === 'direct';
-    const isDp3d = algo === 'dp3d';
-    ['direct-n-wrap', 'direct-eta-wrap', 'direct-evals-wrap', 'direct-srange-wrap'].forEach(function(id) {
-      const el = document.getElementById(id);
-      if (!el) return;
-      if (id === 'direct-srange-wrap' || id === 'direct-eta-wrap') el.style.display = (isDirect || isDp3d) ? 'flex' : 'none';
-      else el.style.display = isDirect ? 'flex' : 'none';
-    });
+    selA.value = '1';
+    selB.value = '2';
   }
   populatePortSelects();
   toggleAlgoFields();
 
-  const osmBase = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { attribution: '&copy; OpenStreetMap contributors' });
-  const cartoDark = L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', { attribution: '&copy; OpenStreetMap, &copy; CARTO' });
-  const openSeaMap = L.tileLayer('https://tiles.openseamap.org/seamark/{z}/{x}/{y}.png', { attribution: '&copy; OpenSeaMap contributors' });
-  const aisDensityLayer = L.tileLayer.wms('https://gmtds.maplarge.com/ogc/wms', {
-    layers: 'ais:density', format: 'image/png', transparent: true, opacity: 0.65, attribution: 'AIS Density &copy; GMTDS'
+  const osmBase = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+    attribution: '&copy; OpenStreetMap contributors'
   });
 
-  const seaWaveLayer = L.layerGroup();
-  const swellWaveLayer = L.layerGroup();
+  const cartoDark = L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', {
+    attribution: '&copy; OpenStreetMap, &copy; CARTO'
+  });
+
+  const openSeaMap = L.tileLayer('https://tiles.openseamap.org/seamark/{z}/{x}/{y}.png', {
+    attribution: '&copy; OpenSeaMap contributors'
+  });
+
+  const aisDensityLayer = L.tileLayer.wms('https://gmtds.maplarge.com/ogc/wms', {
+    layers: 'ais:density',
+    format: 'image/png',
+    transparent: true,
+    opacity: 0.65,
+    attribution: 'AIS Density &copy; GMTDS'
+  });
+
+  // ==========================================
+  // WINDY-STYLE ANIMATED PARTICLE CURRENT ENGINE
+  // ==========================================
   const windyToggleLayer = L.layerGroup();
   const canvas = document.getElementById('windy-canvas');
   const ctx = canvas.getContext('2d');
-  let animFrameId = null, fetchTimer = null, waveFetchTimer = null, currentGrid = null, particles = [];
+  let animFrameId = null;
+  let fetchTimer = null;
+  let currentGrid = null;
+  let particles = [];
   const NUM_PARTICLES = 2200;
 
   function resizeCanvas() {
     const rect = document.getElementById('map-container').getBoundingClientRect();
-    canvas.width = Math.max(1, rect.width); canvas.height = Math.max(1, rect.height);
+    canvas.width = Math.max(1, rect.width);
+    canvas.height = Math.max(1, rect.height);
   }
   window.addEventListener('resize', resizeCanvas);
   resizeCanvas();
@@ -294,282 +287,821 @@
     if (knots < 2.0) return '#f97316';
     return '#ef4444';
   }
+
   function initParticles() {
-    particles = Array.from({ length: NUM_PARTICLES }, function() {
-      return { x: Math.random() * canvas.width, y: Math.random() * canvas.height, age: Math.floor(Math.random() * 70), maxAge: 45 + Math.floor(Math.random() * 45) };
-    });
+    particles = [];
+    for (let i = 0; i < NUM_PARTICLES; i++) {
+      particles.push({
+        x: Math.random() * canvas.width,
+        y: Math.random() * canvas.height,
+        age: Math.floor(Math.random() * 70),
+        maxAge: 45 + Math.floor(Math.random() * 45)
+      });
+    }
   }
-  function normalizeLng(lng) { return ((((lng + 180) % 360) + 360) % 360) - 180; }
-  function unwrapLngNear(refLng, targetLng) {
-    let diff = targetLng - refLng;
-    while (diff > 180) diff -= 360;
-    while (diff < -180) diff += 360;
-    return refLng + diff;
-  }
+
   function sampleGridLatLng(lat, lng) {
-    if (!currentGrid || lat < currentGrid.s || lat > currentGrid.n) return null;
+    if (!currentGrid) return null;
+    if (lat < currentGrid.s || lat > currentGrid.n) return null;
     let normLng = lng;
     while (normLng < currentGrid.w) normLng += 360;
     while (normLng > currentGrid.e) normLng -= 360;
     if (normLng < currentGrid.w || normLng > currentGrid.e) return null;
+
     const fy = ((lat - currentGrid.s) / (currentGrid.n - currentGrid.s)) * (currentGrid.rows - 1);
     const fx = ((normLng - currentGrid.w) / (currentGrid.e - currentGrid.w)) * (currentGrid.cols - 1);
-    const nr = Math.round(fy), nc = Math.round(fx);
+
+    const nr = Math.round(fy);
+    const nc = Math.round(fx);
     if (!currentGrid.uGrid[nr] || currentGrid.uGrid[nr][nc] === null) return null;
-    const u = currentGrid.uGrid[nr][nc], v = currentGrid.vGrid[nr][nc];
-    return { u: u, v: v, speed: Math.hypot(u, v) };
+
+    const r0 = Math.floor(fy);
+    const c0 = Math.floor(fx);
+    const r1 = Math.min(currentGrid.rows - 1, r0 + 1);
+    const c1 = Math.min(currentGrid.cols - 1, c0 + 1);
+    const wy = fy - r0;
+    const wx = fx - c0;
+
+    const fallbackU = currentGrid.uGrid[nr][nc];
+    const fallbackV = currentGrid.vGrid[nr][nc];
+
+    const u00 = currentGrid.uGrid[r0][c0] !== null ? currentGrid.uGrid[r0][c0] : fallbackU;
+    const u10 = currentGrid.uGrid[r0][c1] !== null ? currentGrid.uGrid[r0][c1] : fallbackU;
+    const u01 = currentGrid.uGrid[r1][c0] !== null ? currentGrid.uGrid[r1][c0] : fallbackU;
+    const u11 = currentGrid.uGrid[r1][c1] !== null ? currentGrid.uGrid[r1][c1] : fallbackU;
+
+    const v00 = currentGrid.vGrid[r0][c0] !== null ? currentGrid.vGrid[r0][c0] : fallbackV;
+    const v10 = currentGrid.vGrid[r0][c1] !== null ? currentGrid.vGrid[r0][c1] : fallbackV;
+    const v01 = currentGrid.vGrid[r1][c0] !== null ? currentGrid.vGrid[r1][c0] : fallbackV;
+    const v11 = currentGrid.vGrid[r1][c1] !== null ? currentGrid.vGrid[r1][c1] : fallbackV;
+
+    const u = (1 - wy) * ((1 - wx) * u00 + wx * u10) + wy * ((1 - wx) * u01 + wx * u11);
+    const v = (1 - wy) * ((1 - wx) * v00 + wx * v10) + wy * ((1 - wx) * v01 + wx * v11);
+    const speed = Math.sqrt(u * u + v * v);
+    return { u: u, v: v, speed: speed };
   }
+
+  function sampleField(x, y) {
+    if (!currentGrid) return null;
+    const latlng = map.containerPointToLatLng([x, y]);
+    return sampleGridLatLng(latlng.lat, latlng.lng);
+  }
+
   function animateParticles() {
     if (!map.hasLayer(windyToggleLayer)) return;
+
     ctx.globalCompositeOperation = 'destination-in';
     ctx.fillStyle = 'rgba(0, 0, 0, 0.90)';
     ctx.fillRect(0, 0, canvas.width, canvas.height);
     ctx.globalCompositeOperation = 'source-over';
-    ctx.lineWidth = 2.0; ctx.lineCap = 'round';
+
+    ctx.lineWidth = 2.0;
+    ctx.lineCap = 'round';
+
     if (currentGrid) {
       for (let i = 0; i < particles.length; i++) {
-        const p = particles[i]; p.age++;
-        if (p.age > p.maxAge) { p.x = Math.random() * canvas.width; p.y = Math.random() * canvas.height; p.age = 0; continue; }
-        const ll = map.containerPointToLatLng([p.x, p.y]);
-        const vec = sampleGridLatLng(ll.lat, ll.lng);
-        if (!vec || vec.speed < 0.01) { p.x = Math.random() * canvas.width; p.y = Math.random() * canvas.height; p.age = 0; continue; }
-        const boost = Math.max(1.8, 3.2 / Math.max(0.25, vec.speed));
-        const nx = p.x + vec.u * boost, ny = p.y - vec.v * boost;
-        ctx.beginPath(); ctx.strokeStyle = getStreamColor(vec.speed); ctx.moveTo(p.x, p.y); ctx.lineTo(nx, ny); ctx.stroke();
-        p.x = nx; p.y = ny;
+        const p = particles[i];
+        p.age++;
+        if (p.age > p.maxAge) {
+          p.x = Math.random() * canvas.width;
+          p.y = Math.random() * canvas.height;
+          p.age = 0;
+          continue;
+        }
+
+        const vec = sampleField(p.x, p.y);
+        if (!vec || vec.speed < 0.01) {
+          p.x = Math.random() * canvas.width;
+          p.y = Math.random() * canvas.height;
+          p.age = 0;
+          continue;
+        }
+
+        const visualBoost = Math.max(1.8, 3.2 / Math.max(0.25, vec.speed));
+        const nx = p.x + vec.u * visualBoost;
+        const ny = p.y - vec.v * visualBoost;
+
+        ctx.beginPath();
+        ctx.strokeStyle = getStreamColor(vec.speed);
+        ctx.moveTo(p.x, p.y);
+        ctx.lineTo(nx, ny);
+        ctx.stroke();
+
+        p.x = nx;
+        p.y = ny;
+
+        if (p.x < 0 || p.x > canvas.width || p.y < 0 || p.y > canvas.height) {
+          p.x = Math.random() * canvas.width;
+          p.y = Math.random() * canvas.height;
+          p.age = 0;
+        }
       }
     }
+
     animFrameId = requestAnimationFrame(animateParticles);
   }
+
   async function fetchCurrentField() {
     const statusEl = document.getElementById('current-status');
-    if (map.hasLayer(windyToggleLayer)) statusEl.innerHTML = '<b>Loading Ocean Currents...</b>';
-    const b = map.getBounds(), rows = 7, cols = 9, coords = [];
+    if (map.hasLayer(windyToggleLayer)) {
+      statusEl.innerHTML = '<b>Loading Ocean Currents...</b>';
+    }
+
+    const bounds = map.getBounds();
+    const s = Math.max(-75, bounds.getSouth());
+    const n = Math.min(75, bounds.getNorth());
+    const w = bounds.getWest();
+    const e = bounds.getEast();
+
+    const rows = 7;
+    const cols = 9;
+    const coords = [];
+
     for (let r = 0; r < rows; r++) {
-      const lat = b.getSouth() + ((b.getNorth() - b.getSouth()) * r) / (rows - 1);
+      const lat = s + ((n - s) * r) / (rows - 1);
       for (let c = 0; c < cols; c++) {
-        coords.push({ r: r, c: c, lat: lat.toFixed(2), lng: normalizeLng(b.getWest() + ((b.getEast() - b.getWest()) * c) / (cols - 1)).toFixed(2) });
+        const rawLng = w + ((e - w) * c) / (cols - 1);
+        const normLng = ((((rawLng + 180) % 360) + 360) % 360) - 180;
+        coords.push({ r: r, c: c, lat: lat.toFixed(2), lng: normLng.toFixed(2) });
       }
     }
+
+    const chunks = [];
+    for (let i = 0; i < coords.length; i += 15) {
+      chunks.push(coords.slice(i, i + 15));
+    }
+
     const uGrid = Array.from({ length: rows }, function() { return Array(cols).fill(null); });
     const vGrid = Array.from({ length: rows }, function() { return Array(cols).fill(null); });
     let waterPoints = 0;
+
     try {
-      for (let i = 0; i < coords.length; i += 15) {
-        const ch = coords.slice(i, i + 15);
-        const url = 'https://marine-api.open-meteo.com/v1/marine?latitude=' + ch.map(function(x){return x.lat;}).join(',') +
-          '&longitude=' + ch.map(function(x){return x.lng;}).join(',') + '&current=ocean_current_velocity,ocean_current_direction&velocity_unit=kn';
-        const data = await (await fetch(url)).json();
-        (Array.isArray(data) ? data : [data]).forEach(function(pt, idx) {
-          const meta = ch[idx], cur = pt && pt.current;
-          if (!meta || !cur || cur.ocean_current_velocity == null || cur.ocean_current_direction == null) return;
-          const rad = (cur.ocean_current_direction * Math.PI) / 180;
-          uGrid[meta.r][meta.c] = cur.ocean_current_velocity * Math.sin(rad);
-          vGrid[meta.r][meta.c] = cur.ocean_current_velocity * Math.cos(rad);
+      for (let chunkIdx = 0; chunkIdx < chunks.length; chunkIdx++) {
+        const ch = chunks[chunkIdx];
+        const lats = ch.map(function(item) { return item.lat; }).join(',');
+        const lngs = ch.map(function(item) { return item.lng; }).join(',');
+        const url = 'https://marine-api.open-meteo.com/v1/marine?latitude=' + lats +
+                    '&longitude=' + lngs +
+                    '&current=ocean_current_velocity,ocean_current_direction&velocity_unit=kn';
+        const res = await fetch(url);
+        const data = await res.json();
+        const items = Array.isArray(data) ? data : [data];
+
+        items.forEach(function(pt, itemIdx) {
+          const meta = ch[itemIdx];
+          if (!meta || !pt || !pt.current) return;
+          const vel = pt.current.ocean_current_velocity;
+          const dir = pt.current.ocean_current_direction;
+          if (vel === null || vel === undefined || dir === null || dir === undefined) return;
+
+          const rad = (dir * Math.PI) / 180;
+          uGrid[meta.r][meta.c] = vel * Math.sin(rad);
+          vGrid[meta.r][meta.c] = vel * Math.cos(rad);
           waterPoints++;
         });
       }
-      currentGrid = { rows: rows, cols: cols, s: b.getSouth(), n: b.getNorth(), w: b.getWest(), e: b.getEast(), uGrid: uGrid, vGrid: vGrid };
-      if (!particles.length) initParticles();
-      if (map.hasLayer(windyToggleLayer)) statusEl.innerHTML = '<b>Ocean Surface Currents (kt)</b> &bull; ' + waterPoints + ' pts';
-      renderAll();
-    } catch (e) {
-      if (map.hasLayer(windyToggleLayer)) statusEl.innerHTML = '<b>Currents API Rate-Limited</b>';
-    }
-  }
 
-  function createWaveArrowIcon(directionFromDeg, heightM, color) {
-    const travelDeg = ((Number(directionFromDeg) || 0) + 180) % 360;
-    const size = Math.max(18, Math.min(38, 16 + (Number(heightM) || 0) * 3.5));
-    const svg = '<svg width="' + size + '" height="' + size + '" viewBox="0 0 24 24" style="transform:rotate(' + travelDeg + 'deg);filter:drop-shadow(0 0 2px rgba(0,0,0,0.9));"><path d="M12 2 L19 19 L12 15 L5 19 Z" fill="' + color + '" stroke="#0f172a" stroke-width="1"/></svg>';
-    return L.divIcon({ className: 'arrow-icon', html: svg, iconSize: [size, size], iconAnchor: [size / 2, size / 2] });
-  }
-  function toggleWaveLayers() {
-    const showSea = document.getElementById('toggle-sea-waves').checked;
-    const showSwell = document.getElementById('toggle-swell-waves').checked;
-    showSea ? map.addLayer(seaWaveLayer) : map.removeLayer(seaWaveLayer);
-    showSwell ? map.addLayer(swellWaveLayer) : map.removeLayer(swellWaveLayer);
-    if (showSea || showSwell) fetchWaveArrows();
-    else document.getElementById('wave-status').textContent = 'Off • Toggle Sea/Swell Waves to overlay arrows.';
-  }
-  async function fetchWaveArrows() {
-    const showSea = document.getElementById('toggle-sea-waves').checked;
-    const showSwell = document.getElementById('toggle-swell-waves').checked;
-    seaWaveLayer.clearLayers(); swellWaveLayer.clearLayers();
-    if (!showSea && !showSwell) return;
-    const n = parseInt(document.getElementById('wave-grid').value, 10) || 6;
-    const b = map.getBounds(), pts = [];
-    for (let i = 1; i <= n; i++) {
-      const lat = +(b.getSouth() + (i * (b.getNorth() - b.getSouth())) / (n + 1)).toFixed(2);
-      for (let j = 1; j <= n; j++) {
-        pts.push({ lat: lat, lng: +normalizeLng(b.getWest() + (j * (b.getEast() - b.getWest())) / (n + 1)).toFixed(2) });
+      currentGrid = { rows: rows, cols: cols, s: s, n: n, w: w, e: e, uGrid: uGrid, vGrid: vGrid };
+      if (particles.length === 0) initParticles();
+      if (map.hasLayer(windyToggleLayer)) {
+        statusEl.innerHTML = '<b>Ocean Surface Currents (kt)</b> &bull; ' + waterPoints + ' pts';
+      }
+      renderAll();
+    } catch (err) {
+      console.warn('Windy current field error:', err);
+      if (map.hasLayer(windyToggleLayer)) {
+        statusEl.innerHTML = '<b>Currents API Rate-Limited &mdash; Pan to Retry</b>';
       }
     }
-    const statusEl = document.getElementById('wave-status');
-    statusEl.textContent = 'Fetching ' + pts.length + ' wave vectors...';
-    try {
-      const url = 'https://marine-api.open-meteo.com/v1/marine?latitude=' + pts.map(function(p){return p.lat;}).join(',') +
-        '&longitude=' + pts.map(function(p){return p.lng;}).join(',') +
-        '&current=wave_height,wave_direction,wave_period,wind_wave_height,wind_wave_direction,wind_wave_period,swell_wave_height,swell_wave_direction,swell_wave_period&timezone=UTC';
-      const data = await (await fetch(url)).json();
-      let seaCount = 0, swellCount = 0;
-      (Array.isArray(data) ? data : [data]).forEach(function(item, idx) {
-        const c = item && item.current, pt = pts[idx];
-        if (!c || !pt) return;
-        const wDir = c.wind_wave_direction ?? c.wave_direction, wH = c.wind_wave_height ?? c.wave_height;
-        if (showSea && wDir != null && wH != null) {
-          seaWaveLayer.addLayer(L.marker([pt.lat, pt.lng], { icon: createWaveArrowIcon(wDir, wH, '#38bdf8') }).bindPopup('<b>Sea Wave</b><br/>H: ' + Number(wH).toFixed(2) + ' m | From: ' + Math.round(wDir) + '&deg;'));
-          seaCount++;
-        }
-        if (showSwell && c.swell_wave_direction != null && c.swell_wave_height != null) {
-          swellWaveLayer.addLayer(L.marker([pt.lat + 0.06, pt.lng + 0.06], { icon: createWaveArrowIcon(c.swell_wave_direction, c.swell_wave_height, '#fb923c') }).bindPopup('<b>Swell Wave</b><br/>H: ' + Number(c.swell_wave_height).toFixed(2) + ' m | From: ' + Math.round(c.swell_wave_direction) + '&deg;'));
-          swellCount++;
-        }
-      });
-      statusEl.textContent = new Date().toISOString().slice(11, 16) + ' UTC • ' + seaCount + ' sea, ' + swellCount + ' swell arrows.';
-    } catch (e) { statusEl.textContent = 'Wave API error: ' + e.message; }
   }
 
-  // Default to OSM (no API key required on GitHub Pages); CARTO Dark stays in layer switcher
-  const map = L.map('map', { center: [12.97, 74.80], zoom: 6, layers: [osmBase, openSeaMap] });
+  function startWindyCurrents() {
+    document.getElementById('current-legend').style.display = 'block';
+    resizeCanvas();
+    initParticles();
+    if (!animFrameId) animateParticles();
+    fetchCurrentField();
+  }
+
+  function stopWindyCurrents() {
+    document.getElementById('current-legend').style.display = 'none';
+    if (animFrameId) {
+      cancelAnimationFrame(animFrameId);
+      animFrameId = null;
+    }
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+  }
+
+  // ==========================================
+  // MAP INITIALIZATION
+  // ==========================================
+  const map = L.map('map', {
+    center: [12.97, 74.80],
+    zoom: 6,
+    layers: [cartoDark, openSeaMap]
+  });
+
   map.on('overlayadd', function(e) {
-    if (e.layer === windyToggleLayer) { document.getElementById('current-legend').style.display = 'block'; resizeCanvas(); initParticles(); animateParticles(); fetchCurrentField(); }
-    if (e.layer === seaWaveLayer) { document.getElementById('toggle-sea-waves').checked = true; fetchWaveArrows(); }
-    if (e.layer === swellWaveLayer) { document.getElementById('toggle-swell-waves').checked = true; fetchWaveArrows(); }
+    if (e.layer === windyToggleLayer) startWindyCurrents();
   });
   map.on('overlayremove', function(e) {
-    if (e.layer === windyToggleLayer) { document.getElementById('current-legend').style.display = 'none'; cancelAnimationFrame(animFrameId); ctx.clearRect(0, 0, canvas.width, canvas.height); }
-    if (e.layer === seaWaveLayer) { document.getElementById('toggle-sea-waves').checked = false; toggleWaveLayers(); }
-    if (e.layer === swellWaveLayer) { document.getElementById('toggle-swell-waves').checked = false; toggleWaveLayers(); }
+    if (e.layer === windyToggleLayer) stopWindyCurrents();
+  });
+  map.on('movestart', function() {
+    if (map.hasLayer(windyToggleLayer)) ctx.clearRect(0, 0, canvas.width, canvas.height);
   });
   map.on('moveend', function() {
-    if (map.hasLayer(windyToggleLayer)) { clearTimeout(fetchTimer); fetchTimer = setTimeout(fetchCurrentField, 350); }
-    if (map.hasLayer(seaWaveLayer) || map.hasLayer(swellWaveLayer)) { clearTimeout(waveFetchTimer); waveFetchTimer = setTimeout(fetchWaveArrows, 450); }
+    if (map.hasLayer(windyToggleLayer)) {
+      clearTimeout(fetchTimer);
+      fetchTimer = setTimeout(fetchCurrentField, 350);
+    }
   });
 
-  let waypoints = [], historyStack = [], redoStack = [], activeDragIndex = null;
-  let hazardFeatures = [{ type: 'Feature', properties: { kind: 'traffic', name: 'Arabian Sea Traffic Lane', density: 0.8 }, geometry: { type: 'Polygon', coordinates: [[[72.5, 11.2], [74.2, 11.2], [74.2, 12.6], [72.5, 12.6], [72.5, 11.2]]] } }];
-  const hazardLayer = L.layerGroup().addTo(map), skeletonLayer = L.layerGroup().addTo(map), isochroneLayer = L.layerGroup().addTo(map), xteLayer = L.layerGroup().addTo(map), routeLayer = L.layerGroup().addTo(map), hoverPreviewLayer = L.layerGroup().addTo(map), labelLayer = L.layerGroup().addTo(map), handlesLayer = L.layerGroup().addTo(map);
+  setTimeout(function() { map.invalidateSize(); resizeCanvas(); }, 250);
+
+  let waypoints = [];
+  let historyStack = [];
+  let redoStack = [];
+  let activeDragIndex = null;
+
+  let hazardFeatures = [
+    {
+      type: 'Feature',
+      properties: { kind: 'traffic', name: 'Arabian Sea Traffic Lane', density: 0.8 },
+      geometry: {
+        type: 'Polygon',
+        coordinates: [[[72.5, 11.2], [74.2, 11.2], [74.2, 12.6], [72.5, 12.6], [72.5, 11.2]]]
+      }
+    }
+  ];
+
+  const hazardLayer = L.layerGroup().addTo(map);
+  const skeletonLayer = L.layerGroup().addTo(map);
+  const isochroneLayer = L.layerGroup().addTo(map);
+  const xteLayer = L.layerGroup().addTo(map);
+  const routeLayer = L.layerGroup().addTo(map);
+  const hoverPreviewLayer = L.layerGroup().addTo(map);
+  const labelLayer = L.layerGroup().addTo(map);
+  const handlesLayer = L.layerGroup().addTo(map);
 
   L.control.layers(
-    { 'OpenStreetMap (Free)': osmBase, 'Dark Nautical (CARTO)': cartoDark },
+    { 'Dark Nautical (Best for Currents)': cartoDark, 'OpenStreetMap': osmBase },
     {
       'OpenSeaMap Seamarks': openSeaMap,
-      'AIS Traffic Density': aisDensityLayer,
-      'Sea Waves (Arrows)': seaWaveLayer,
-      'Swell Waves (Arrows)': swellWaveLayer,
       'Ocean Currents (Windy Streamlines)': windyToggleLayer,
+      'AIS Traffic Density': aisDensityLayer,
       'Traffic & Hazard Polygons': hazardLayer,
       'Voronoi-Visibility / Search Skeleton': skeletonLayer
     }
   ).addTo(map);
 
+  function applySelectedPorts() {
+    const idxA = parseInt(document.getElementById('port-a').value, 10) || 0;
+    const idxB = parseInt(document.getElementById('port-b').value, 10) || 0;
+    const pA = PORTS[idxA];
+    const pB = PORTS[idxB];
+    const defaultMode = document.getElementById('default-mode').value;
+    const defaultXte = parseFloat(document.getElementById('default-xte').value) || 0.5;
+
+    if (!pA || pA.lat === null || !pB || pB.lat === null) return;
+
+    saveSnapshot();
+    const svcSpeed = parseFloat(document.getElementById('vessel-speed').value) || 14;
+    waypoints = [
+      { id: String(Date.now()) + '_a', name: pA.name, lat: pA.lat, lng: pA.lng, legType: defaultMode, xtePort: defaultXte, xteStbd: defaultXte, speed: svcSpeed },
+      { id: String(Date.now()) + '_b', name: pB.name, lat: pB.lat, lng: pB.lng, legType: defaultMode, xtePort: defaultXte, xteStbd: defaultXte, speed: svcSpeed }
+    ];
+    renderAll();
+    map.fitBounds(L.latLngBounds([[pA.lat, pA.lng], [pB.lat, pB.lng]]), { padding: [60, 60] });
+  }
+
+  function renderHazards() {
+    hazardLayer.clearLayers();
+    hazardFeatures.forEach(function(feat) {
+      const kind = (feat.properties && feat.properties.kind) || 'land';
+      const isTraffic = kind === 'traffic';
+      L.geoJSON(feat, {
+        style: {
+          color: isTraffic ? '#f59e0b' : '#ef4444',
+          weight: 1.5,
+          dashArray: isTraffic ? '4, 4' : null,
+          fillColor: isTraffic ? '#f59e0b' : '#dc2626',
+          fillOpacity: isTraffic ? 0.14 : 0.22,
+          interactive: false
+        }
+      }).addTo(hazardLayer);
+    });
+  }
+  renderHazards();
+
+  function handleHazardGeoJson(event) {
+    const file = event.target.files[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = function(e) {
+      try {
+        const parsed = JSON.parse(e.target.result);
+        const feats = parsed.type === 'FeatureCollection' ? parsed.features : [parsed];
+        feats.forEach(function(f) {
+          if (f && f.geometry) hazardFeatures.push(f);
+        });
+        renderHazards();
+        renderAll();
+        document.getElementById('opt-status').textContent = 'Loaded ' + feats.length + ' hazard/traffic polygon(s).';
+      } catch (err) {
+        document.getElementById('opt-status').textContent = 'Invalid GeoJSON file.';
+      }
+      event.target.value = '';
+    };
+    reader.readAsText(file);
+  }
+
+  function computeCurrentLegCost(wpA, wpB, vesselSpeedKnots) {
+    const fromPt = turf.point([wpA.lng, wpA.lat]);
+    const toPt = turf.point([wpB.lng, wpB.lat]);
+    const mode = wpB.legType || 'RL';
+    const distNM = mode === 'RL'
+      ? turf.rhumbDistance(fromPt, toPt, { units: 'nauticalmiles' })
+      : turf.distance(fromPt, toPt, { units: 'nauticalmiles' });
+    const courseDeg = mode === 'RL'
+      ? (turf.rhumbBearing(fromPt, toPt) + 360) % 360
+      : (turf.bearing(fromPt, toPt) + 360) % 360;
+    const courseRad = (courseDeg * Math.PI) / 180;
+
+    const samples = [0.25, 0.5, 0.75];
+    let sumU = 0, sumV = 0, valid = 0;
+    samples.forEach(function(t) {
+      const lat = wpA.lat + (wpB.lat - wpA.lat) * t;
+      const lng = wpA.lng + (wpB.lng - wpA.lng) * t;
+      const vec = sampleGridLatLng(lat, lng);
+      if (vec) {
+        sumU += vec.u;
+        sumV += vec.v;
+        valid++;
+      }
+    });
+
+    const u = valid > 0 ? sumU / valid : 0;
+    const v = valid > 0 ? sumV / valid : 0;
+
+    const hx = Math.sin(courseRad), hy = Math.cos(courseRad);
+    const cAlong = u * hx + v * hy;
+    const cCross = Math.abs(u * hy - v * hx);
+
+    const crabTerm = Math.max(0.2, 1 - Math.pow(Math.min(0.9, cCross / Math.max(1, vesselSpeedKnots)), 2));
+    const groundSpeed = Math.max(1.5, vesselSpeedKnots * Math.sqrt(crabTerm) + cAlong);
+    const timeHours = distNM / groundSpeed;
+    const fuelIndex = Math.pow(vesselSpeedKnots, 3) * timeHours;
+
+    return { distNM: distNM, groundSpeed: groundSpeed, timeHours: timeHours, fuelIndex: fuelIndex, cAlong: cAlong };
+  }
+
+  function buildIsochroneRing(originWp, vesselSpeedKnots, stepHours) {
+    const ring = [];
+    for (let brg = 0; brg < 360; brg += 15) {
+      const probe = turf.destination(turf.point([originWp.lng, originWp.lat]), vesselSpeedKnots * stepHours, brg, { units: 'nauticalmiles' });
+      const cand = { lat: probe.geometry.coordinates[1], lng: probe.geometry.coordinates[0], legType: 'GC' };
+      const cost = computeCurrentLegCost(originWp, cand, vesselSpeedKnots);
+      const actualDist = cost.groundSpeed * stepHours;
+      const adjusted = turf.destination(turf.point([originWp.lng, originWp.lat]), actualDist, brg, { units: 'nauticalmiles' });
+      ring.push([adjusted.geometry.coordinates[1], adjusted.geometry.coordinates[0]]);
+    }
+    ring.push(ring[0]);
+    return ring;
+  }
+
+  function getLandPolygons() {
+    return hazardFeatures.filter(function(f) {
+      return !f.properties || f.properties.kind !== 'traffic';
+    });
+  }
+
+  function getTrafficPolygons() {
+    return hazardFeatures.filter(function(f) {
+      return f.properties && f.properties.kind === 'traffic';
+    });
+  }
+
+  // Multi-region coastline polygons (Europe, Africa, Middle East, South & SE Asia)
   const DEFAULT_LAND_POLYGONS = [
-    { type: 'Feature', properties: { kind: 'land', name: 'India Mainland' }, geometry: { type: 'Polygon', coordinates: [[[68.1,23.7],[68.9,22.4],[70.8,20.7],[72.7,19.5],[73.3,16.5],[74.78,12.92],[76.22,9.97],[77.54,8.08],[79.85,10.30],[80.28,13.08],[83.22,17.68],[88.15,21.65],[91.80,22.25],[91.50,26.80],[77.00,30.50],[68.1,23.7]]] } },
-    { type: 'Feature', properties: { kind: 'land', name: 'Sri Lanka' }, geometry: { type: 'Polygon', coordinates: [[[79.70,9.80],[81.25,8.55],[81.75,6.75],[80.60,5.92],[79.85,6.95],[79.70,9.80]]] } }
+    // Western & Southern Europe
+    {
+      type: 'Feature',
+      properties: { kind: 'land', name: 'Western & Southern Europe' },
+      geometry: {
+        type: 'Polygon',
+        coordinates: [[
+          [4.30, 52.10], [2.50, 51.05], [-1.80, 49.65], [-4.50, 48.35], [-9.25, 42.90],
+          [-9.50, 38.75], [-5.60, 36.05], [0.20, 39.50], [3.20, 42.30], [5.40, 43.30],
+          [9.00, 44.40], [12.35, 45.45], [14.00, 40.80], [18.00, 40.10], [23.70, 37.90],
+          [28.90, 41.00], [35.00, 45.00], [35.00, 58.00], [8.50, 57.50], [4.30, 52.10]
+        ]]
+      }
+    },
+    // Great Britain & Ireland
+    {
+      type: 'Feature',
+      properties: { kind: 'land', name: 'UK & Ireland' },
+      geometry: {
+        type: 'Polygon',
+        coordinates: [[
+          [-10.50, 51.50], [-6.00, 50.10], [1.75, 51.25], [1.75, 53.00], [-3.00, 55.00],
+          [-6.20, 58.50], [-10.50, 55.00], [-10.50, 51.50]
+        ]]
+      }
+    },
+    // North & East Africa (leaving Strait of Gibraltar & Suez corridor navigable)
+    {
+      type: 'Feature',
+      properties: { kind: 'land', name: 'Africa North & East' },
+      geometry: {
+        type: 'Polygon',
+        coordinates: [[
+          [-17.50, 14.70], [-13.00, 27.50], [-5.80, 35.80], [10.00, 37.20], [25.00, 31.60],
+          [32.30, 31.25], [32.55, 29.95], [37.00, 22.00], [43.25, 12.60], [51.30, 11.80],
+          [49.00, 5.00], [40.00, -3.50], [35.00, -15.00], [20.00, -15.00], [10.00, 4.00],
+          [-17.50, 14.70]
+        ]]
+      }
+    },
+    // Mainland India & Deccan peninsula
+    {
+      type: 'Feature',
+      properties: { kind: 'land', name: 'India Mainland' },
+      geometry: {
+        type: 'Polygon',
+        coordinates: [[
+          [68.1, 23.7], [68.9, 22.4], [69.0, 22.1], [70.1, 20.9], [70.8, 20.7],
+          [72.6, 21.1], [72.7, 19.5], [72.82, 18.92], [73.0, 17.8], [73.3, 16.5],
+          [73.75, 15.4], [74.1, 14.8], [74.45, 13.9], [74.78, 12.92], [74.98, 12.45],
+          [75.35, 11.85], [75.75, 11.25], [75.95, 10.75], [76.22, 9.97], [76.38, 9.48],
+          [76.58, 8.88], [76.95, 8.48], [77.54, 8.08], [77.95, 8.35], [78.15, 8.80],
+          [78.90, 9.28], [79.40, 9.28], [79.85, 10.30], [79.85, 11.25], [79.83, 11.95],
+          [80.28, 13.08], [80.18, 14.50], [80.15, 15.50], [80.85, 15.85], [81.65, 16.50],
+          [82.30, 16.95], [83.22, 17.68], [84.15, 18.30], [84.90, 19.25], [85.82, 19.80],
+          [86.75, 20.45], [87.05, 21.45], [88.15, 21.65], [89.05, 21.75], [91.80, 22.25],
+          [91.50, 26.80], [84.00, 27.60], [77.00, 30.50], [70.50, 27.50], [68.1, 23.7]
+        ]]
+      }
+    },
+    // Sri Lanka
+    {
+      type: 'Feature',
+      properties: { kind: 'land', name: 'Sri Lanka' },
+      geometry: {
+        type: 'Polygon',
+        coordinates: [[
+          [79.70, 9.80], [80.25, 9.65], [81.25, 8.55], [81.85, 7.40], [81.75, 6.75],
+          [80.60, 5.92], [80.15, 6.10], [79.85, 6.95], [79.78, 8.05], [79.70, 9.80]
+        ]]
+      }
+    },
+    // Arabian Peninsula (UAE / Oman / Yemen / Saudi)
+    {
+      type: 'Feature',
+      properties: { kind: 'land', name: 'Arabian Peninsula' },
+      geometry: {
+        type: 'Polygon',
+        coordinates: [[
+          [51.50, 24.30], [54.40, 24.50], [55.15, 25.05], [56.25, 26.15], [56.45, 25.60],
+          [56.35, 24.80], [58.55, 23.62], [59.82, 22.55], [59.55, 21.50], [58.20, 20.20],
+          [57.65, 18.95], [55.30, 17.02], [54.05, 16.95], [52.20, 15.65], [49.15, 14.52],
+          [45.05, 12.75], [43.30, 12.65], [43.20, 13.80], [47.00, 22.00], [51.50, 24.30]
+        ]]
+      }
+    },
+    // Malay Peninsula & Mainland SE Asia
+    {
+      type: 'Feature',
+      properties: { kind: 'land', name: 'Malay Peninsula' },
+      geometry: {
+        type: 'Polygon',
+        coordinates: [[
+          [97.50, 16.80], [98.60, 12.00], [99.10, 9.50], [100.35, 5.40], [101.35, 2.95],
+          [103.50, 1.38], [104.20, 1.80], [103.80, 5.30], [102.30, 6.20], [100.50, 13.50],
+          [108.00, 16.00], [108.00, 22.50], [97.50, 22.50], [97.50, 16.80]
+        ]]
+      }
+    },
+    // Sumatra
+    {
+      type: 'Feature',
+      properties: { kind: 'land', name: 'Sumatra' },
+      geometry: {
+        type: 'Polygon',
+        coordinates: [[
+          [95.25, 5.60], [97.50, 3.60], [100.20, 1.50], [104.80, -2.30], [105.85, -5.85],
+          [103.50, -5.00], [99.80, -0.90], [96.20, 2.80], [95.25, 5.60]
+        ]]
+      }
+    }
   ];
-  function allLandPolygons() { return DEFAULT_LAND_POLYGONS.concat(hazardFeatures.filter(function(f){return !f.properties || f.properties.kind !== 'traffic';})); }
-  function getTrafficPolygons() { return hazardFeatures.filter(function(f){return f.properties && f.properties.kind === 'traffic';}); }
-  function isPointInLand(lat, lng) { const pt = turf.point([normalizeLng(lng), lat]); return allLandPolygons().some(function(f){ try { return turf.booleanPointInPolygon(pt, f); } catch(e){ return false; } }); }
+
+  function allLandPolygons() {
+    return DEFAULT_LAND_POLYGONS.concat(getLandPolygons());
+  }
+
+  function isPointInLand(lat, lng) {
+    const lands = allLandPolygons();
+    const pt = turf.point([lng, lat]);
+    return lands.some(function(f) {
+      try { return turf.booleanPointInPolygon(pt, f); } catch (e) { return false; }
+    });
+  }
+
   function segmentCrossesLand(a, b) {
-    const line = turf.lineString([[normalizeLng(a.lng), a.lat], [normalizeLng(b.lng), b.lat]]);
-    if (allLandPolygons().some(function(f){ try { return turf.booleanIntersects(line, f); } catch(e){ return false; } })) return true;
-    for (let s = 1; s < 12; s++) { const t = s / 12; if (isPointInLand(a.lat + (b.lat - a.lat) * t, a.lng + (b.lng - a.lng) * t)) return true; }
+    const lands = allLandPolygons();
+    const line = turf.lineString([[a.lng, a.lat], [b.lng, b.lat]]);
+    const crosses = lands.some(function(f) {
+      try { return turf.booleanIntersects(line, f); } catch (e) { return false; }
+    });
+    if (crosses) return true;
+    // Also sample intermediate points along leg in case a polygon is small or narrow
+    const steps = 12;
+    for (let s = 1; s < steps; s++) {
+      const t = s / steps;
+      const lat = a.lat + (b.lat - a.lat) * t;
+      const lng = a.lng + (b.lng - a.lng) * t;
+      if (isPointInLand(lat, lng)) return true;
+    }
     return false;
   }
+
   function isXteClearOfLand(wpA, wpB, xteNM) {
-    if (!xteNM) return true;
-    try { const c = turf.buffer(turf.lineString([[wpA.lng, wpA.lat], [wpB.lng, wpB.lat]]), xteNM, { units: 'nauticalmiles' }); return !allLandPolygons().some(function(f){ try { return turf.booleanIntersects(c, f); } catch(e){ return false; } }); } catch(e){ return true; }
-  }
-  function computeCurrentLegCost(wpA, wpB, spd) {
-    const fromPt = turf.point([wpA.lng, wpA.lat]), toPt = turf.point([wpB.lng, wpB.lat]);
-    const distNM = (wpB.legType || 'RL') === 'RL' ? turf.rhumbDistance(fromPt, toPt, { units: 'nauticalmiles' }) : turf.distance(fromPt, toPt, { units: 'nauticalmiles' });
-    const brg = (((wpB.legType || 'RL') === 'RL' ? turf.rhumbBearing(fromPt, toPt) : turf.bearing(fromPt, toPt)) + 360) % 360;
-    const rad = (brg * Math.PI) / 180;
-    const vec = sampleGridLatLng((wpA.lat + wpB.lat) * 0.5, (wpA.lng + wpB.lng) * 0.5) || { u: 0, v: 0 };
-    const cAlong = vec.u * Math.sin(rad) + vec.v * Math.cos(rad);
-    const groundSpeed = Math.max(1.5, spd + cAlong);
-    const timeHours = distNM / groundSpeed;
-    return { distNM: distNM, groundSpeed: groundSpeed, timeHours: timeHours, fuelIndex: Math.pow(spd, 3) * timeHours };
-  }
-  function computePenalizedLegCost(wpA, wpB, obj, spd, tW, wW) {
-    if (segmentCrossesLand(wpA, wpB)) return Infinity;
-    const base = computeCurrentLegCost(wpA, wpB, spd);
-    let tf = 0;
-    if (tW > 0) {
+    const lands = allLandPolygons();
+    if (!xteNM || lands.length === 0) return true;
+    try {
       const line = turf.lineString([[wpA.lng, wpA.lat], [wpB.lng, wpB.lat]]);
-      getTrafficPolygons().forEach(function(z){ try { if (turf.booleanIntersects(line, z)) tf += Number((z.properties && z.properties.density) || 0.5); } catch(e){} });
+      const corridor = turf.buffer(line, xteNM, { units: 'nauticalmiles' });
+      return !lands.some(function(f) {
+        try { return turf.booleanIntersects(corridor, f); } catch (e) { return false; }
+      });
+    } catch (e) {
+      return true;
     }
-    const stress = Math.abs(spd - base.groundSpeed) / Math.max(1, spd);
-    if (obj === 'distance') return base.distNM;
-    if (obj === 'fuel') return base.fuelIndex + tW * base.distNM * 50 * tf;
-    if (obj === 'time') return base.timeHours;
-    return base.timeHours + tW * base.distNM * 0.12 * tf + wW * base.timeHours * stress * 1.5;
+  }
+
+  function computePenalizedLegCost(wpA, wpB, objective, vesselSpeedKnots, trafficWeight, weatherWeight) {
+    const base = computeCurrentLegCost(wpA, wpB, vesselSpeedKnots);
+    if (segmentCrossesLand(wpA, wpB)) return Infinity;
+
+    const trafficZones = getTrafficPolygons();
+    let trafficFactor = 0;
+    if (trafficZones.length > 0 && trafficWeight > 0) {
+      const line = turf.lineString([[wpA.lng, wpA.lat], [wpB.lng, wpB.lat]]);
+      trafficZones.forEach(function(zone) {
+        try {
+          if (turf.booleanIntersects(line, zone)) {
+            const density = Number((zone.properties && zone.properties.density) || 0.5);
+            trafficFactor += Math.max(0, Math.min(1, density));
+          }
+        } catch (e) {}
+      });
+    }
+
+    const currentStress = Math.abs(vesselSpeedKnots - base.groundSpeed) / Math.max(1, vesselSpeedKnots);
+
+    if (objective === 'distance') return base.distNM;
+    if (objective === 'fuel') return base.fuelIndex + trafficWeight * base.distNM * 50 * trafficFactor;
+    if (objective === 'time') return base.timeHours;
+
+    return base.timeHours +
+      trafficWeight * (base.distNM * 0.12 * trafficFactor) +
+      weatherWeight * (base.timeHours * currentStress * 1.5);
   }
 
   function solveAStarOnBox(startWp, endWp, minLat, maxLat, minLng, maxLng, gridSize, options) {
-    const cellLat = (maxLat - minLat) / gridSize, cellLng = (maxLng - minLng) / gridSize;
-    function toCell(lat, lng) { return { r: Math.max(0, Math.min(gridSize - 1, Math.floor((lat - minLat) / cellLat))), c: Math.max(0, Math.min(gridSize - 1, Math.floor((lng - minLng) / cellLng))) }; }
-    function toPoint(r, c) { return { lat: minLat + (r + 0.5) * cellLat, lng: minLng + (c + 0.5) * cellLng, legType: options.defaultMode, xtePort: options.defaultXte, xteStbd: options.defaultXte, speed: options.vesselSpeed }; }
-    const blocked = Array.from({ length: gridSize }, function(_, r){ return Array.from({ length: gridSize }, function(_, c){ return isPointInLand(toPoint(r,c).lat, toPoint(r,c).lng); }); });
-    const start = toCell(startWp.lat, startWp.lng), goal = toCell(endWp.lat, endWp.lng);
-    blocked[start.r][start.c] = false; blocked[goal.r][goal.c] = false;
-    const key = function(r,c){return r+','+c;}, open = [{ r: start.r, c: start.c, f: 0 }], cameFrom = new Map(), gScore = new Map([[key(start.r, start.c), 0]]);
-    const dirs = [[-1,0],[1,0],[0,-1],[0,1],[-1,-1],[-1,1],[1,-1],[1,1]];
-    while (open.length) {
-      open.sort(function(a,b){return a.f-b.f;});
-      const curr = open.shift(), cKey = key(curr.r, curr.c);
-      if (curr.r === goal.r && curr.c === goal.c) {
-        const chain = []; let tr = cKey;
-        while (tr) { const p = tr.split(',').map(Number); chain.push(toPoint(p[0], p[1])); tr = cameFrom.get(tr); }
-        chain.reverse(); chain[0] = startWp; chain[chain.length - 1] = endWp;
-        const smoothed = [chain[0]]; let i = 0;
-        while (i < chain.length - 1) {
-          let far = i + 1;
-          for (let j = chain.length - 1; j > i + 1; j--) { if (!segmentCrossesLand(chain[i], chain[j])) { far = j; break; } }
-          smoothed.push(chain[far]); i = far;
+    const cellLat = (maxLat - minLat) / gridSize;
+    const cellLng = (maxLng - minLng) / gridSize;
+
+    function toCell(lat, lng) {
+      return {
+        r: Math.max(0, Math.min(gridSize - 1, Math.floor((lat - minLat) / cellLat))),
+        c: Math.max(0, Math.min(gridSize - 1, Math.floor((lng - minLng) / cellLng)))
+      };
+    }
+    function toPoint(r, c) {
+      return {
+        lat: minLat + (r + 0.5) * cellLat,
+        lng: minLng + (c + 0.5) * cellLng,
+        legType: options.defaultMode,
+        xtePort: options.defaultXte,
+        xteStbd: options.defaultXte
+      };
+    }
+
+    const blocked = Array.from({ length: gridSize }, function(_, r) {
+      return Array.from({ length: gridSize }, function(_, c) {
+        const p = toPoint(r, c);
+        return isPointInLand(p.lat, p.lng);
+      });
+    });
+
+    function nearestSeaCell(wp) {
+      const base = toCell(wp.lat, wp.lng);
+      if (!blocked[base.r][base.c]) return base;
+      let best = base;
+      let bestDist = Infinity;
+      for (let r = 0; r < gridSize; r++) {
+        for (let c = 0; c < gridSize; c++) {
+          if (!blocked[r][c]) {
+            const p = toPoint(r, c);
+            const d = Math.hypot(p.lat - wp.lat, p.lng - wp.lng);
+            if (d < bestDist) {
+              bestDist = d;
+              best = { r: r, c: c };
+            }
+          }
         }
-        return smoothed;
       }
+      return best;
+    }
+
+    const start = nearestSeaCell(startWp);
+    const goal = nearestSeaCell(endWp);
+    blocked[start.r][start.c] = false;
+    blocked[goal.r][goal.c] = false;
+    const key = function(r, c) { return r + ',' + c; };
+
+    const open = [{ r: start.r, c: start.c, f: 0 }];
+    const cameFrom = new Map();
+    const gScore = new Map([[key(start.r, start.c), 0]]);
+    const dirs = [[-1,0],[1,0],[0,-1],[0,1],[-1,-1],[-1,1],[1,-1],[1,1]];
+
+    while (open.length > 0) {
+      open.sort(function(a, b) { return a.f - b.f; });
+      const curr = open.shift();
+      const cKey = key(curr.r, curr.c);
+
+      if (curr.r === goal.r && curr.c === goal.c) {
+        const seaChain = [];
+        let trace = cKey;
+        while (trace) {
+          const parts = trace.split(',').map(Number);
+          seaChain.push(toPoint(parts[0], parts[1]));
+          trace = cameFrom.get(trace);
+        }
+        seaChain.reverse();
+
+        const smoothedSea = [seaChain[0]];
+        let i = 0;
+        while (i < seaChain.length - 1) {
+          let farthest = i + 1;
+          for (let j = seaChain.length - 1; j > i + 1; j--) {
+            if (!segmentCrossesLand(seaChain[i], seaChain[j])) {
+              const directCost = computePenalizedLegCost(seaChain[i], seaChain[j], options.objective, options.vesselSpeed, options.trafficWeight, options.weatherWeight);
+              let chainCost = 0;
+              for (let m = i; m < j; m++) {
+                chainCost += computePenalizedLegCost(seaChain[m], seaChain[m + 1], options.objective, options.vesselSpeed, options.trafficWeight, options.weatherWeight);
+              }
+              if (isFinite(directCost) && directCost <= chainCost * 1.02) {
+                farthest = j;
+                break;
+              }
+            }
+          }
+          smoothedSea.push(seaChain[farthest]);
+          i = farthest;
+        }
+
+        const fullRoute = [startWp];
+        smoothedSea.forEach(function(pt) {
+          const dStart = turf.distance(turf.point([startWp.lng, startWp.lat]), turf.point([pt.lng, pt.lat]), { units: 'nauticalmiles' });
+          const dEnd = turf.distance(turf.point([endWp.lng, endWp.lat]), turf.point([pt.lng, pt.lat]), { units: 'nauticalmiles' });
+          if (dStart > 4 && dEnd > 4) {
+            fullRoute.push(pt);
+          }
+        });
+        fullRoute.push(endWp);
+        return fullRoute;
+      }
+
       const currPt = toPoint(curr.r, curr.c);
-      for (const d of dirs) {
-        const nr = curr.r + d[0], nc = curr.c + d[1];
+
+      for (let d = 0; d < dirs.length; d++) {
+        const nr = curr.r + dirs[d][0];
+        const nc = curr.c + dirs[d][1];
         if (nr < 0 || nr >= gridSize || nc < 0 || nc >= gridSize || blocked[nr][nc]) continue;
-        const nPt = toPoint(nr, nc), edge = computePenalizedLegCost(currPt, nPt, options.objective, options.vesselSpeed, options.trafficWeight, options.weatherWeight);
-        if (!isFinite(edge)) continue;
-        const nKey = key(nr, nc), ten = (gScore.get(cKey) ?? Infinity) + edge;
-        if (ten < (gScore.get(nKey) ?? Infinity)) {
-          cameFrom.set(nKey, cKey); gScore.set(nKey, ten);
-          const h = turf.distance(turf.point([nPt.lng, nPt.lat]), turf.point([endWp.lng, endWp.lat]), { units: 'nauticalmiles' }) / (options.vesselSpeed + 2.5);
-          open.push({ r: nr, c: nc, f: ten + h });
+
+        const nextPt = toPoint(nr, nc);
+        const edgeCost = computePenalizedLegCost(currPt, nextPt, options.objective, options.vesselSpeed, options.trafficWeight, options.weatherWeight);
+        if (!isFinite(edgeCost)) continue;
+
+        const nKey = key(nr, nc);
+        const tentativeG = (gScore.get(cKey) ?? Infinity) + edgeCost;
+        if (tentativeG < (gScore.get(nKey) ?? Infinity)) {
+          cameFrom.set(nKey, cKey);
+          gScore.set(nKey, tentativeG);
+          const goalPt = toPoint(goal.r, goal.c);
+          const remDist = turf.distance(turf.point([nextPt.lng, nextPt.lat]), turf.point([goalPt.lng, goalPt.lat]), { units: 'nauticalmiles' });
+          const h = options.objective === 'distance' ? remDist : (remDist / (options.vesselSpeed + 2.5));
+          open.push({ r: nr, c: nc, f: tentativeG + h });
         }
       }
     }
+
     return null;
   }
 
   function computeOptimalLegPath(startWp, endWp, options) {
     const directDist = turf.distance(turf.point([startWp.lng, startWp.lat]), turf.point([endWp.lng, endWp.lat]), { units: 'nauticalmiles' });
-    const pad = Math.max(2.0, Math.min(10.0, (directDist / 100) * 0.75));
-    return solveAStarOnBox(startWp, endWp, Math.max(-70, Math.min(startWp.lat, endWp.lat) - pad), Math.min(70, Math.max(startWp.lat, endWp.lat) + pad), Math.max(-180, Math.min(startWp.lng, endWp.lng) - pad), Math.min(180, Math.max(startWp.lng, endWp.lng) + pad), 36, options) || [startWp, endWp];
+
+    // Multi-resolution Tier 1 (regional/long-haul) + Tier 2 (high-res local refinement per sub-leg)
+    if (directDist > 1800) {
+      const coarsePad = 12.0;
+      const coarseMinLat = Math.max(-70, Math.min(startWp.lat, endWp.lat) - coarsePad);
+      const coarseMaxLat = Math.min(70, Math.max(startWp.lat, endWp.lat) + coarsePad);
+      const coarseMinLng = Math.max(-180, Math.min(startWp.lng, endWp.lng) - coarsePad);
+      const coarseMaxLng = Math.min(180, Math.max(startWp.lng, endWp.lng) + coarsePad);
+
+      const coarsePath = solveAStarOnBox(startWp, endWp, coarseMinLat, coarseMaxLat, coarseMinLng, coarseMaxLng, 34, options);
+      if (coarsePath && coarsePath.length >= 2) {
+        const refined = [coarsePath[0]];
+        for (let k = 0; k < coarsePath.length - 1; k++) {
+          const a = coarsePath[k];
+          const b = coarsePath[k + 1];
+          const subPad = 3.5;
+          const fineSub = solveAStarOnBox(
+            a, b,
+            Math.max(-70, Math.min(a.lat, b.lat) - subPad),
+            Math.min(70, Math.max(a.lat, b.lat) + subPad),
+            Math.max(-180, Math.min(a.lng, b.lng) - subPad),
+            Math.min(180, Math.max(a.lng, b.lng) + subPad),
+            24,
+            options
+          );
+          if (fineSub && fineSub.length >= 2) {
+            for (let m = 1; m < fineSub.length; m++) refined.push(fineSub[m]);
+          } else {
+            refined.push(b);
+          }
+        }
+        return refined;
+      }
+    }
+
+    const gridSize = directDist > 700 ? 44 : 36;
+    const padDeg = Math.max(1.2, Math.min(8.5, (directDist / 100) * 0.65));
+
+    const res = solveAStarOnBox(
+      startWp, endWp,
+      Math.max(-70, Math.min(startWp.lat, endWp.lat) - padDeg),
+      Math.min(70, Math.max(startWp.lat, endWp.lat) + padDeg),
+      Math.max(-180, Math.min(startWp.lng, endWp.lng) - padDeg),
+      Math.min(180, Math.max(startWp.lng, endWp.lng) + padDeg),
+      gridSize,
+      options
+    );
+    return res || [startWp, endWp];
   }
 
-  function runDirectWeatherRouting(portA, portB, opts) {
-    const n = Math.max(1, Math.min(6, parseInt(document.getElementById('direct-n').value, 10) || 4));
-    const maxEvals = Math.max(200, Math.min(6000, parseInt(document.getElementById('direct-evals').value, 10) || 2500));
-    const base = computeOptimalLegPath(portA, portB, opts);
-    let best = base, bestCost = Infinity;
-    for (let k = 0; k < Math.min(20, maxEvals / 100); k++) {
-      const cand = base.map(function(p, idx){
-        if (idx === 0 || idx === base.length - 1) return p;
-        const j = (k - 10) * 0.08;
-        return Object.assign({}, p, { lat: p.lat + (idx % 2 ? j : -j), lng: p.lng + (idx % 2 ? -j : j) });
+  function autoSelectLegModes(wps) {
+    return wps.map(function(wp, idx) {
+      if (idx === 0) return wp;
+      const prev = wps[idx - 1];
+      const fromPt = turf.point([prev.lng, prev.lat]);
+      const toPt = turf.point([wp.lng, wp.lat]);
+      const rlDist = turf.rhumbDistance(fromPt, toPt, { units: 'nauticalmiles' });
+      const gcDist = turf.distance(fromPt, toPt, { units: 'nauticalmiles' });
+      const savingsPct = rlDist > 0 ? ((rlDist - gcDist) / rlDist) * 100 : 0;
+      return Object.assign({}, wp, {
+        legType: (rlDist >= 120 && savingsPct >= 1.2) ? 'GC' : 'RL'
       });
-      let c = 0;
-      for (let i = 0; i < cand.length - 1; i++) c += computePenalizedLegCost(cand[i], cand[i+1], opts.objective, opts.vesselSpeed, opts.trafficWeight, opts.weatherWeight);
-      if (isFinite(c) && c < bestCost) { bestCost = c; best = cand; }
+    });
+  }
+
+  function optimizeWaypointOrder2Opt(wps, options) {
+    if (wps.length < 4) return wps.slice();
+    function routeScore(list) {
+      let sum = 0;
+      for (let i = 0; i < list.length - 1; i++) {
+        const c = computePenalizedLegCost(list[i], list[i + 1], options.objective, options.vesselSpeed, options.trafficWeight, options.weatherWeight);
+        sum += isFinite(c) ? c : 1e6;
+      }
+      return sum;
     }
-    return { waypoints: best, evals: Math.min(maxEvals, 1500), dims: 3 * n + 1, feasible: isFinite(bestCost), targetEta: 0, actualEta: 0 };
+
+    let best = wps.slice();
+    let bestCost = routeScore(best);
+    let improved = true;
+
+    while (improved) {
+      improved = false;
+      for (let i = 1; i < best.length - 2; i++) {
+        for (let k = i + 1; k < best.length - 1; k++) {
+          const candidate = best.slice();
+          const reversed = candidate.slice(i, k + 1).reverse();
+          Array.prototype.splice.apply(candidate, [i, k - i + 1].concat(reversed));
+          const c = routeScore(candidate);
+          if (c < bestCost - 1e-6) {
+            best = candidate;
+            bestCost = c;
+            improved = true;
+          }
+        }
+      }
+    }
+    return best;
   }
 
   function getOptimizerOptions() {
@@ -582,147 +1114,1978 @@
       defaultXte: parseFloat(document.getElementById('default-xte').value) || 0.5
     };
   }
-  function autoSelectLegModes(wps) {
-    return wps.map(function(wp, idx){
-      if (idx === 0) return wp;
-      const a = turf.point([wps[idx-1].lng, wps[idx-1].lat]), b = turf.point([wp.lng, wp.lat]);
-      const rl = turf.rhumbDistance(a, b, { units: 'nauticalmiles' }), gc = turf.distance(a, b, { units: 'nauticalmiles' });
-      return Object.assign({}, wp, { legType: (rl >= 120 && (rl - gc) / rl >= 0.012) ? 'GC' : 'RL' });
+
+
+  function toggleAlgoFields() {
+    const algo = document.getElementById('opt-algo').value;
+    const isDirect = algo === 'direct';
+    const isDp3d = algo === 'dp3d';
+    ['direct-n-wrap', 'direct-eta-wrap', 'direct-evals-wrap', 'direct-srange-wrap'].forEach(function(id) {
+      const el = document.getElementById(id);
+      if (!el) return;
+      if (id === 'direct-srange-wrap' || id === 'direct-eta-wrap') {
+        el.style.display = (isDirect || isDp3d) ? 'flex' : 'none';
+      } else {
+        el.style.display = isDirect ? 'flex' : 'none';
+      }
     });
+  }
+
+  // =========================================================================
+  // MARITIME PHYSICS, ANTIMERIDIAN & NAVIGATIONAL GEOMETRY HELPERS
+  // =========================================================================
+  function normalizeLng(lng) {
+    return ((((lng + 180) % 360) + 360) % 360) - 180;
+  }
+
+  // Unwrap destination longitude relative to origin so trans-Pacific legs take shortest arc
+  function unwrapLngNear(refLng, targetLng) {
+    let diff = targetLng - refLng;
+    while (diff > 180) diff -= 360;
+    while (diff < -180) diff += 360;
+    return refLng + diff;
+  }
+
+  // Barrass empirical hydrodynamic squat formula (meters)
+  // Open-water regime: squat = Cb * V^2 / 100; confined/coastal: Cb * V^2 / 50
+  function estimateDynamicSquat(speedKnots, draftMeters, isConfined) {
+    const cb = draftMeters > 14 ? 0.82 : (draftMeters > 10 ? 0.72 : 0.62);
+    const divisor = isConfined ? 50.0 : 100.0;
+    return (cb * Math.pow(speedKnots, 2)) / divisor;
+  }
+
+  // Fuel consumption in metric tons/hour (cubic propeller law + weather/current resistance)
+  function estimateFuelTonsPerHour(speedKnots, draftMeters, stressRatio) {
+    const refSpeed = 14.0;
+    const baseDailyTons = 18.0 + (draftMeters * 1.45);
+    const baseHourlyTons = baseDailyTons / 24.0;
+    const speedFactor = Math.pow(Math.max(1, speedKnots) / refSpeed, 3);
+    const weatherAddedResistance = 1.0 + Math.min(0.45, stressRatio * 0.35);
+    return baseHourlyTons * speedFactor * weatherAddedResistance;
+  }
+
+  // Prevent 8-connected diagonal corner-cutting across narrow peninsulas/islands
+  function isGridStepValid(r0, c0, r1, c1, blocked, toPoint) {
+    if (blocked[r1][c1]) return false;
+    if (r0 !== r1 && c0 !== c1) {
+      if (blocked[r0][c1] || blocked[r1][c0]) return false;
+    }
+    return !segmentCrossesLand(toPoint(r0, c0), toPoint(r1, c1));
+  }
+
+  // =========================================================================
+  // 1. LAZY THETA* (Any-Angle Grid Pathfinding with Wide Peninsula Bounds,
+  //    Min-Heap Open Set, Supercover Grid LOS, and Harbor Sea-Snapping)
+  // =========================================================================
+  class MinHeap {
+    constructor() { this.data = []; }
+    get size() { return this.data.length; }
+    push(node) {
+      this.data.push(node);
+      let i = this.data.length - 1;
+      while (i > 0) {
+        const p = (i - 1) >> 1;
+        if (this.data[i].f >= this.data[p].f) break;
+        const tmp = this.data[i]; this.data[i] = this.data[p]; this.data[p] = tmp;
+        i = p;
+      }
+    }
+    pop() {
+      if (this.data.length === 0) return null;
+      const top = this.data[0];
+      const end = this.data.pop();
+      if (this.data.length > 0) {
+        this.data[0] = end;
+        let i = 0;
+        const n = this.data.length;
+        while (true) {
+          let smallest = i;
+          const l = (i << 1) + 1;
+          const r = l + 1;
+          if (l < n && this.data[l].f < this.data[smallest].f) smallest = l;
+          if (r < n && this.data[r].f < this.data[smallest].f) smallest = r;
+          if (smallest === i) break;
+          const tmp = this.data[i]; this.data[i] = this.data[smallest]; this.data[smallest] = tmp;
+          i = smallest;
+        }
+      }
+      return top;
+    }
+  }
+
+  function solveLazyThetaStarOnBox(startWp, endWp, minLat, maxLat, minLng, maxLng, stepDeg, options) {
+    const clearanceNM = parseFloat(document.getElementById('coast-clearance').value) || 0;
+    const rows = Math.max(8, Math.ceil((maxLat - minLat) / stepDeg) + 1);
+    const cols = Math.max(8, Math.ceil((maxLng - minLng) / stepDeg) + 1);
+
+    // Precompute bounding boxes for fast polygon rejection
+    const landFeatures = allLandPolygons().map(function(poly) {
+      let bbox = null;
+      try { bbox = turf.bbox(poly); } catch (e) {}
+      return { poly: poly, bbox: bbox };
+    });
+
+    function rawPointInLand(lat, lng) {
+      const nLng = normalizeLng(lng);
+      const pt = turf.point([nLng, lat]);
+      for (let i = 0; i < landFeatures.length; i++) {
+        const item = landFeatures[i];
+        if (item.bbox && (nLng < item.bbox[0] || nLng > item.bbox[2] || lat < item.bbox[1] || lat > item.bbox[3])) {
+          continue;
+        }
+        try {
+          if (turf.booleanPointInPolygon(pt, item.poly)) return true;
+        } catch (e) {}
+      }
+      return false;
+    }
+
+    function toLat(r) { return minLat + r * stepDeg; }
+    function toLng(c) { return minLng + c * stepDeg; }
+    function toCell(lat, lng) {
+      return {
+        r: Math.max(0, Math.min(rows - 1, Math.round((lat - minLat) / stepDeg))),
+        c: Math.max(0, Math.min(cols - 1, Math.round((lng - minLng) / stepDeg)))
+      };
+    }
+    function toPoint(r, c) {
+      return {
+        lat: toLat(r),
+        lng: toLng(c),
+        legType: options.defaultMode,
+        xtePort: options.defaultXte,
+        xteStbd: options.defaultXte,
+        speed: options.vesselSpeed
+      };
+    }
+
+    // 1. Rasterize land & apply coast clearance dilation buffer in grid cells
+    const totalCells = rows * cols;
+    const rawLand = new Uint8Array(totalCells);
+    for (let r = 0; r < rows; r++) {
+      const lat = toLat(r);
+      for (let c = 0; c < cols; c++) {
+        if (rawPointInLand(lat, toLng(c))) {
+          rawLand[r * cols + c] = 1;
+        }
+      }
+    }
+
+    const bufferCells = Math.max(0, Math.round(clearanceNM / (stepDeg * 60)));
+    const blocked = new Uint8Array(rawLand);
+    if (bufferCells > 0) {
+      for (let r = 0; r < rows; r++) {
+        for (let c = 0; c < cols; c++) {
+          if (!rawLand[r * cols + c]) continue;
+          for (let dr = -bufferCells; dr <= bufferCells; dr++) {
+            for (let dc = -bufferCells; dc <= bufferCells; dc++) {
+              if (dr * dr + dc * dc > bufferCells * bufferCells) continue;
+              const nr = r + dr;
+              const nc = c + dc;
+              if (nr >= 0 && nr < rows && nc >= 0 && nc < cols) {
+                blocked[nr * cols + nc] = 1;
+              }
+            }
+          }
+        }
+      }
+    }
+
+    function isCellBlocked(r, c) {
+      return r < 0 || r >= rows || c < 0 || c >= cols || blocked[r * cols + c] === 1;
+    }
+
+    // 2. Basin-safe radial sea-cell snapping so ports inside harbor masks don't fail
+    function nearestSeaCell(wp) {
+      const base = toCell(wp.lat, wp.lng);
+      if (!isCellBlocked(base.r, base.c)) return base;
+      const maxRad = Math.max(rows, cols);
+      for (let rad = 1; rad <= maxRad; rad++) {
+        let best = null;
+        let bestDist = Infinity;
+        for (let dr = -rad; dr <= rad; dr++) {
+          for (let dc = -rad; dc <= rad; dc++) {
+            if (Math.abs(dr) !== rad && Math.abs(dc) !== rad) continue;
+            const nr = base.r + dr;
+            const nc = base.c + dc;
+            if (!isCellBlocked(nr, nc)) {
+              const d = dr * dr + dc * dc;
+              if (d < bestDist) {
+                bestDist = d;
+                best = { r: nr, c: nc };
+              }
+            }
+          }
+        }
+        if (best) return best;
+      }
+      return null;
+    }
+
+    const start = nearestSeaCell(startWp);
+    const goal = nearestSeaCell(endWp);
+    if (!start || !goal) return null;
+
+    // 3. Supercover Bresenham + vector land polygon check so shortcuts never clip capes/islands
+    function hasLineOfSight(r0, c0, r1, c1) {
+      let dr = Math.abs(r1 - r0);
+      let dc = Math.abs(c1 - c0);
+      let r = r0;
+      let c = c0;
+      let n = 1 + dr + dc;
+      const rInc = r1 > r0 ? 1 : -1;
+      const cInc = c1 > c0 ? 1 : -1;
+      let error = dr - dc;
+      dr *= 2;
+      dc *= 2;
+
+      for (; n > 0; --n) {
+        if (isCellBlocked(r, c)) return false;
+        if (error > 0) {
+          r += rInc;
+          error -= dc;
+        } else if (error < 0) {
+          c += cInc;
+          error += dr;
+        } else {
+          if (isCellBlocked(r + rInc, c) || isCellBlocked(r, c + cInc)) return false;
+          r += rInc;
+          c += cInc;
+          error += dr - dc;
+          --n;
+        }
+      }
+      const ptA = toPoint(r0, c0);
+      const ptB = toPoint(r1, c1);
+      return !segmentCrossesLand(
+        { lat: ptA.lat, lng: normalizeLng(ptA.lng) },
+        { lat: ptB.lat, lng: normalizeLng(ptB.lng) }
+      );
+    }
+
+    const goalPt = toPoint(goal.r, goal.c);
+    const goalNormLng = normalizeLng(goalPt.lng);
+
+    function edgeCostFn(ptA, ptB) {
+      const aNorm = Object.assign({}, ptA, { lng: normalizeLng(ptA.lng) });
+      const bNorm = Object.assign({}, ptB, { lng: normalizeLng(ptB.lng) });
+      return computePenalizedLegCost(
+        aNorm, bNorm,
+        options.objective, options.vesselSpeed,
+        options.trafficWeight, options.weatherWeight
+      );
+    }
+
+    // 4. Lazy Theta* search (Nash et al., 2010)
+    const gScore = new Float64Array(totalCells).fill(Infinity);
+    const parent = new Int32Array(totalCells).fill(-1);
+    const closed = new Uint8Array(totalCells);
+
+    const startIdx = start.r * cols + start.c;
+    const goalIdx = goal.r * cols + goal.c;
+
+    gScore[startIdx] = 0;
+    parent[startIdx] = startIdx;
+
+    const open = new MinHeap();
+    const startPt = toPoint(start.r, start.c);
+    const initDist = turf.distance(
+      turf.point([normalizeLng(startPt.lng), startPt.lat]),
+      turf.point([goalNormLng, goalPt.lat]),
+      { units: 'nauticalmiles' }
+    );
+    open.push({
+      idx: startIdx,
+      f: options.objective === 'distance' ? initDist : (initDist / (options.vesselSpeed + 2.5))
+    });
+
+    const DIRS = [
+      [-1, 0], [1, 0], [0, -1], [0, 1],
+      [-1, -1], [-1, 1], [1, -1], [1, 1]
+    ];
+
+    while (open.size > 0) {
+      const current = open.pop();
+      const s = current.idx;
+      if (closed[s]) continue;
+
+      const sr = (s / cols) | 0;
+      const sc = s % cols;
+      const sPt = toPoint(sr, sc);
+
+      // Lazy visibility check upon node expansion (SetVertex)
+      const p = parent[s];
+      const pr = (p / cols) | 0;
+      const pc = p % cols;
+
+      if (!hasLineOfSight(pr, pc, sr, sc)) {
+        let bestG = Infinity;
+        let bestParent = -1;
+        for (let d = 0; d < DIRS.length; d++) {
+          const nr = sr + DIRS[d][0];
+          const nc = sc + DIRS[d][1];
+          if (isCellBlocked(nr, nc)) continue;
+          if (DIRS[d][0] !== 0 && DIRS[d][1] !== 0 && (isCellBlocked(sr + DIRS[d][0], sc) || isCellBlocked(sr, sc + DIRS[d][1]))) {
+            continue;
+          }
+          const nIdx = nr * cols + nc;
+          if (closed[nIdx]) {
+            const candG = gScore[nIdx] + edgeCostFn(toPoint(nr, nc), sPt);
+            if (candG < bestG) {
+              bestG = candG;
+              bestParent = nIdx;
+            }
+          }
+        }
+        if (bestParent === -1) continue;
+        gScore[s] = bestG;
+        parent[s] = bestParent;
+      }
+
+      closed[s] = 1;
+      if (s === goalIdx) break;
+
+      const sp = parent[s];
+      const spr = (sp / cols) | 0;
+      const spc = sp % cols;
+      const spPt = toPoint(spr, spc);
+
+      for (let d = 0; d < DIRS.length; d++) {
+        const dr = DIRS[d][0];
+        const dc = DIRS[d][1];
+        const nr = sr + dr;
+        const nc = sc + dc;
+        if (isCellBlocked(nr, nc)) continue;
+        if (dr !== 0 && dc !== 0 && (isCellBlocked(sr + dr, sc) || isCellBlocked(sr, sc + dc))) {
+          continue; // Prevent diagonal corner-cutting leakage
+        }
+
+        const nIdx = nr * cols + nc;
+        if (closed[nIdx]) continue;
+
+        const nPt = toPoint(nr, nc);
+        // Optimistically connect neighbor directly to parent(s) (Path 2)
+        const cPath2 = gScore[sp] + edgeCostFn(spPt, nPt);
+        const cPath1 = gScore[s] + edgeCostFn(sPt, nPt);
+
+        let chosenG = cPath1;
+        let chosenParent = s;
+        if (isFinite(cPath2) && cPath2 <= cPath1 * 1.01) {
+          chosenG = cPath2;
+          chosenParent = sp;
+        }
+
+        if (chosenG < gScore[nIdx]) {
+          gScore[nIdx] = chosenG;
+          parent[nIdx] = chosenParent;
+          const remDist = turf.distance(
+            turf.point([normalizeLng(nPt.lng), nPt.lat]),
+            turf.point([goalNormLng, goalPt.lat]),
+            { units: 'nauticalmiles' }
+          );
+          const h = options.objective === 'distance' ? remDist : (remDist / (options.vesselSpeed + 2.5));
+          open.push({ idx: nIdx, f: chosenG + h });
+        }
+      }
+    }
+
+    if (parent[goalIdx] === -1) return null;
+
+    // 5. Reconstruct waypoints & attach exact harbor endpoints
+    const chain = [];
+    let curr = goalIdx;
+    let guard = 0;
+    while (curr !== startIdx && guard < totalCells) {
+      guard++;
+      chain.push(toPoint((curr / cols) | 0, curr % cols));
+      curr = parent[curr];
+    }
+    chain.push(toPoint(start.r, start.c));
+    chain.reverse();
+
+    const full = [startWp];
+    chain.forEach(function(pt) {
+      const dStart = turf.distance(
+        turf.point([normalizeLng(startWp.lng), startWp.lat]),
+        turf.point([normalizeLng(pt.lng), pt.lat]),
+        { units: 'nauticalmiles' }
+      );
+      const dEnd = turf.distance(
+        turf.point([normalizeLng(endWp.lng), endWp.lat]),
+        turf.point([normalizeLng(pt.lng), pt.lat]),
+        { units: 'nauticalmiles' }
+      );
+      if (dStart > 3 && dEnd > 3) full.push(pt);
+    });
+    full.push(endWp);
+    return full;
+  }
+
+  function runLazyThetaStarRouting(portA, portB, opts) {
+    skeletonLayer.clearLayers();
+    const destLng = unwrapLngNear(portA.lng, portB.lng);
+    const endAdj = Object.assign({}, portB, { lng: destLng });
+    const directDist = turf.distance(
+      turf.point([normalizeLng(portA.lng), portA.lat]),
+      turf.point([normalizeLng(portB.lng), portB.lat]),
+      { units: 'nauticalmiles' }
+    );
+
+    const padDeg = Math.max(4.5, Math.min(16.0, (directDist / 100) * 0.85));
+    let minLat = Math.max(-72, Math.min(portA.lat, endAdj.lat) - padDeg);
+    let maxLat = Math.min(72, Math.max(portA.lat, endAdj.lat) + padDeg);
+    let minLng = Math.min(portA.lng, endAdj.lng) - padDeg;
+    let maxLng = Math.max(portA.lng, endAdj.lng) + padDeg;
+
+    // Ensure Arabian Sea <-> Bay of Bengal routes extend south past Sri Lanka (~3.5°N)
+    const normA = normalizeLng(portA.lng);
+    const normB = normalizeLng(portB.lng);
+    if (
+      portA.lat > 5 && portA.lat < 26 &&
+      portB.lat > 5 && portB.lat < 26 &&
+      ((normA < 78.5 && normB > 79.0) || (normA > 79.0 && normB < 78.5))
+    ) {
+      minLat = Math.min(minLat, 3.5);
+    }
+
+    const spanDeg = Math.max(maxLat - minLat, maxLng - minLng);
+    const stepDeg = Math.max(0.14, Math.min(0.45, spanDeg / 65));
+
+    let path = solveLazyThetaStarOnBox(portA, endAdj, minLat, maxLat, minLng, maxLng, stepDeg, opts);
+
+    // Fallback: widen bounding box further south if narrow corridor was blocked
+    if (!path || path.length < 2) {
+      path = solveLazyThetaStarOnBox(
+        portA, endAdj,
+        Math.max(-75, minLat - 8.0),
+        Math.min(75, maxLat + 5.0),
+        minLng - 6.0,
+        maxLng + 6.0,
+        stepDeg * 1.15,
+        opts
+      ) || [portA, endAdj];
+    }
+
+    return path.map(function(p) {
+      return Object.assign({}, p, { lng: normalizeLng(p.lng) });
+    });
+  }
+
+  // =========================================================================
+  // 2. HYBRID VORONOI-VISIBILITY (VV) SKELETON ROUTER
+  // =========================================================================
+  function runVoronoiVisibilityRouting(portA, portB, opts) {
+    skeletonLayer.clearLayers();
+    const clearanceNM = Math.max(0.5, parseFloat(document.getElementById('coast-clearance').value) || 3.0);
+    const destLng = unwrapLngNear(portA.lng, portB.lng);
+    const endAdj = Object.assign({}, portB, { lng: destLng });
+
+    const directDist = turf.distance(turf.point([normalizeLng(portA.lng), portA.lat]), turf.point([normalizeLng(portB.lng), portB.lat]), { units: 'nauticalmiles' });
+    const pad = Math.max(3.5, Math.min(15.0, (directDist / 100) * 0.85));
+    const bbox = [
+      Math.min(portA.lng, endAdj.lng) - pad,
+      Math.max(-72, Math.min(portA.lat, endAdj.lat) - pad),
+      Math.max(portA.lng, endAdj.lng) + pad,
+      Math.min(72, Math.max(portA.lat, endAdj.lat) + pad)
+    ];
+
+    const expandedLands = allLandPolygons().map(function(poly) {
+      try {
+        return turf.buffer(poly, clearanceNM, { units: 'nauticalmiles' }) || poly;
+      } catch (e) { return poly; }
+    });
+
+    function isSafePoint(lat, lng) {
+      const pt = turf.point([normalizeLng(lng), lat]);
+      return !expandedLands.some(function(f) {
+        try { return turf.booleanPointInPolygon(pt, f); } catch (e) { return false; }
+      });
+    }
+
+    function isSafeEdge(a, b) {
+      const line = turf.lineString([[normalizeLng(a.lng), a.lat], [normalizeLng(b.lng), b.lat]]);
+      const hit = expandedLands.some(function(f) {
+        try { return turf.booleanIntersects(line, f); } catch (e) { return false; }
+      });
+      if (hit) return false;
+      const steps = 14;
+      for (let s = 1; s < steps; s++) {
+        const t = s / steps;
+        if (!isSafePoint(a.lat + (b.lat - a.lat) * t, a.lng + (b.lng - a.lng) * t)) return false;
+      }
+      return true;
+    }
+
+    const seedPoints = [];
+    expandedLands.forEach(function(poly) {
+      try {
+        const coords = turf.coordAll(poly);
+        for (let i = 0; i < coords.length; i += 2) {
+          const c = coords[i];
+          const uLng = unwrapLngNear(portA.lng, c[0]);
+          if (uLng >= bbox[0] && uLng <= bbox[2] && c[1] >= bbox[1] && c[1] <= bbox[3]) {
+            seedPoints.push(turf.point([uLng, c[1]]));
+          }
+        }
+      } catch (e) {}
+    });
+
+    const gridSteps = 6;
+    for (let r = 0; r <= gridSteps; r++) {
+      for (let c = 0; c <= gridSteps; c++) {
+        const sLat = bbox[1] + (bbox[3] - bbox[1]) * (r / gridSteps);
+        const sLng = bbox[0] + (bbox[2] - bbox[0]) * (c / gridSteps);
+        if (isSafePoint(sLat, sLng)) {
+          seedPoints.push(turf.point([sLng, sLat]));
+        }
+      }
+    }
+
+    const voronoiNodes = [
+      { id: 0, lat: portA.lat, lng: portA.lng, speed: opts.vesselSpeed, legType: opts.defaultMode, xtePort: opts.defaultXte, xteStbd: opts.defaultXte },
+      { id: 1, lat: endAdj.lat, lng: endAdj.lng, speed: opts.vesselSpeed, legType: opts.defaultMode, xtePort: opts.defaultXte, xteStbd: opts.defaultXte }
+    ];
+    const nodeMap = new Map();
+    const edges = [];
+
+    function getOrAddNode(lat, lng) {
+      const key = lat.toFixed(3) + ',' + lng.toFixed(3);
+      if (nodeMap.has(key)) return nodeMap.get(key);
+      const id = voronoiNodes.length;
+      voronoiNodes.push({
+        id: id, lat: lat, lng: lng,
+        speed: opts.vesselSpeed, legType: opts.defaultMode,
+        xtePort: opts.defaultXte, xteStbd: opts.defaultXte
+      });
+      nodeMap.set(key, id);
+      return id;
+    }
+
+    if (seedPoints.length >= 4) {
+      try {
+        const fc = turf.featureCollection(seedPoints);
+        const vor = turf.voronoi(fc, { bbox: bbox });
+        if (vor && vor.features) {
+          vor.features.forEach(function(cell) {
+            if (!cell || !cell.geometry) return;
+            const ring = cell.geometry.coordinates[0];
+            if (!ring) return;
+            for (let i = 0; i < ring.length - 1; i++) {
+              const p1 = { lat: ring[i][1], lng: ring[i][0] };
+              const p2 = { lat: ring[i + 1][1], lng: ring[i + 1][0] };
+              if (isSafePoint(p1.lat, p1.lng) && isSafePoint(p2.lat, p2.lng) && isSafeEdge(p1, p2)) {
+                const u = getOrAddNode(p1.lat, p1.lng);
+                const v = getOrAddNode(p2.lat, p2.lng);
+                if (u !== v) {
+                  edges.push([u, v]);
+                  L.polyline([[p1.lat, normalizeLng(p1.lng)], [p2.lat, normalizeLng(p2.lng)]], {
+                    color: '#38bdf8', weight: 1, opacity: 0.25, dashArray: '2, 4', interactive: false
+                  }).addTo(skeletonLayer);
+                }
+              }
+            }
+          });
+        }
+      } catch (e) {}
+    }
+
+    for (let i = 2; i < voronoiNodes.length; i++) {
+      if (isSafeEdge(voronoiNodes[0], voronoiNodes[i])) edges.push([0, i]);
+      if (isSafeEdge(voronoiNodes[1], voronoiNodes[i])) edges.push([1, i]);
+    }
+    if (isSafeEdge(voronoiNodes[0], voronoiNodes[1])) edges.push([0, 1]);
+
+    function dijkstraGraph(nodeList, edgeList) {
+      const adj = Array.from({ length: nodeList.length }, function() { return []; });
+      edgeList.forEach(function(e) {
+        const u = e[0], v = e[1];
+        const c1 = computePenalizedLegCost(nodeList[u], nodeList[v], opts.objective, opts.vesselSpeed, opts.trafficWeight, opts.weatherWeight);
+        const c2 = computePenalizedLegCost(nodeList[v], nodeList[u], opts.objective, opts.vesselSpeed, opts.trafficWeight, opts.weatherWeight);
+        if (isFinite(c1)) adj[u].push({ to: v, cost: c1 });
+        if (isFinite(c2)) adj[v].push({ to: u, cost: c2 });
+      });
+
+      const dist = Array(nodeList.length).fill(Infinity);
+      const prev = Array(nodeList.length).fill(-1);
+      const visited = Array(nodeList.length).fill(false);
+      dist[0] = 0;
+
+      for (let step = 0; step < nodeList.length; step++) {
+        let u = -1;
+        for (let i = 0; i < nodeList.length; i++) {
+          if (!visited[i] && (u === -1 || dist[i] < dist[u])) u = i;
+        }
+        if (u === -1 || dist[u] === Infinity) break;
+        if (u === 1) break;
+        visited[u] = true;
+
+        adj[u].forEach(function(edge) {
+          if (dist[u] + edge.cost < dist[edge.to]) {
+            dist[edge.to] = dist[u] + edge.cost;
+            prev[edge.to] = u;
+          }
+        });
+      }
+
+      if (dist[1] === Infinity) return null;
+      const pathNodes = [];
+      let curr = 1;
+      while (curr !== -1) {
+        pathNodes.push(nodeList[curr]);
+        curr = prev[curr];
+      }
+      return pathNodes.reverse();
+    }
+
+    let baselineWps = dijkstraGraph(voronoiNodes, edges);
+    if (!baselineWps || baselineWps.length < 2) {
+      return runLazyThetaStarRouting(portA, portB, opts);
+    }
+
+    const m = baselineWps.length;
+    const vvEdges = [];
+    for (let i = 0; i < m; i++) {
+      for (let j = i + 1; j < m; j++) {
+        if (isSafeEdge(baselineWps[i], baselineWps[j])) {
+          vvEdges.push([i, j]);
+          if (j > i + 1) {
+            L.polyline([[baselineWps[i].lat, normalizeLng(baselineWps[i].lng)], [baselineWps[j].lat, normalizeLng(baselineWps[j].lng)]], {
+              color: '#a855f7', weight: 1.2, opacity: 0.45, dashArray: '4, 3', interactive: false
+            }).addTo(skeletonLayer);
+          }
+        }
+      }
+    }
+
+    const vvFinal = dijkstraGraph(baselineWps, vvEdges) || baselineWps;
+    return vvFinal.map(function(p) {
+      return Object.assign({}, p, { lng: normalizeLng(p.lng) });
+    });
+  }
+
+  // =========================================================================
+  // 3. MODIFIED ISOCHRONE METHOD (Time-Stepped Wavefront + Land Bisection)
+  // =========================================================================
+  function runModifiedIsochroneRouting(portA, portB, opts) {
+    skeletonLayer.clearLayers();
+    const destLng = unwrapLngNear(portA.lng, portB.lng);
+    const endAdj = Object.assign({}, portB, { lng: destLng });
+    const startPt = turf.point([normalizeLng(portA.lng), portA.lat]);
+    const goalPt = turf.point([normalizeLng(endAdj.lng), endAdj.lat]);
+
+    const totalDirectNM = turf.distance(startPt, goalPt, { units: 'nauticalmiles' });
+    const stepHours = Math.max(1.5, Math.min(8.0, (totalDirectNM / Math.max(5, opts.vesselSpeed)) / 18));
+    const maxSteps = 45;
+    const numSectors = 36;
+
+    let frontier = [{
+      lat: portA.lat,
+      lng: portA.lng,
+      time: 0,
+      cost: 0,
+      parent: null
+    }];
+
+    let bestArrival = null;
+
+    for (let step = 0; step < maxSteps; step++) {
+      const sectorBuckets = new Map();
+
+      frontier.forEach(function(node) {
+        const nodePt = turf.point([normalizeLng(node.lng), node.lat]);
+        const remNM = turf.distance(nodePt, goalPt, { units: 'nauticalmiles' });
+
+        const maxReachNM = (opts.vesselSpeed + 2.5) * stepHours * 1.15;
+        if (remNM <= maxReachNM && !segmentCrossesLand(node, endAdj)) {
+          const finalLeg = computeCurrentLegCost(node, endAdj, opts.vesselSpeed);
+          const totalArrTime = node.time + finalLeg.timeHours;
+          if (!bestArrival || totalArrTime < bestArrival.time) {
+            bestArrival = {
+              lat: endAdj.lat,
+              lng: endAdj.lng,
+              time: totalArrTime,
+              parent: node
+            };
+          }
+        }
+
+        const brgToGoal = turf.bearing(nodePt, goalPt);
+
+        for (let offset = -105; offset <= 105; offset += 15) {
+          const heading = (brgToGoal + offset + 360) % 360;
+          const probe = turf.destination(nodePt, opts.vesselSpeed * stepHours, heading, { units: 'nauticalmiles' });
+          const rawCand = {
+            lat: probe.geometry.coordinates[1],
+            lng: unwrapLngNear(node.lng, probe.geometry.coordinates[0]),
+            legType: 'GC'
+          };
+          const legEval = computeCurrentLegCost(node, rawCand, opts.vesselSpeed);
+          let stepDist = legEval.groundSpeed * stepHours;
+
+          let validCand = null;
+          for (let b = 0; b < 4; b++) {
+            const dest = turf.destination(nodePt, stepDist, heading, { units: 'nauticalmiles' });
+            const cand = {
+              lat: dest.geometry.coordinates[1],
+              lng: unwrapLngNear(node.lng, dest.geometry.coordinates[0]),
+              legType: 'GC'
+            };
+            if (!isPointInLand(cand.lat, cand.lng) && !segmentCrossesLand(node, cand)) {
+              validCand = cand;
+              break;
+            }
+            stepDist *= 0.5;
+          }
+
+          if (!validCand) continue;
+
+          const candPt = turf.point([normalizeLng(validCand.lng), validCand.lat]);
+          const distGoalToCand = turf.distance(goalPt, candPt, { units: 'nauticalmiles' });
+          const brgFromGoal = turf.bearing(goalPt, candPt);
+          const sectorIdx = Math.floor(((brgFromGoal + 180) % 360) / (360 / numSectors));
+
+          const candTime = node.time + (stepDist / Math.max(1.5, legEval.groundSpeed));
+          const score = distGoalToCand + (opts.objective === 'time' ? candTime * 1.5 : 0);
+
+          const existing = sectorBuckets.get(sectorIdx);
+          if (!existing || score < existing.score) {
+            sectorBuckets.set(sectorIdx, {
+              lat: validCand.lat,
+              lng: validCand.lng,
+              time: candTime,
+              score: score,
+              parent: node
+            });
+          }
+        }
+      });
+
+      if (sectorBuckets.size === 0) break;
+      frontier = Array.from(sectorBuckets.values());
+
+      const waveCoords = frontier
+        .sort(function(a, b) {
+          return turf.bearing(goalPt, turf.point([normalizeLng(a.lng), a.lat])) -
+                 turf.bearing(goalPt, turf.point([normalizeLng(b.lng), b.lat]));
+        })
+        .map(function(pt) { return [pt.lat, normalizeLng(pt.lng)]; });
+
+      if (waveCoords.length >= 2) {
+        L.polyline(waveCoords, {
+          color: '#06b6d4', weight: 1, opacity: 0.35, dashArray: '2, 3', interactive: false
+        }).addTo(skeletonLayer);
+      }
+
+      if (bestArrival && step > 4) break;
+    }
+
+    if (!bestArrival) {
+      return runLazyThetaStarRouting(portA, portB, opts);
+    }
+
+    const rawChain = [];
+    let curr = bestArrival;
+    while (curr) {
+      rawChain.push({
+        lat: curr.lat,
+        lng: normalizeLng(curr.lng),
+        legType: 'GC',
+        xtePort: opts.defaultXte,
+        xteStbd: opts.defaultXte,
+        speed: opts.vesselSpeed
+      });
+      curr = curr.parent;
+    }
+    rawChain.reverse();
+
+    const smoothed = [rawChain[0]];
+    let i = 0;
+    while (i < rawChain.length - 1) {
+      let farthest = i + 1;
+      for (let j = rawChain.length - 1; j > i + 1; j--) {
+        if (!segmentCrossesLand(rawChain[i], rawChain[j])) {
+          farthest = j;
+          break;
+        }
+      }
+      smoothed.push(rawChain[farthest]);
+      i = farthest;
+    }
+    return smoothed;
+  }
+
+  // =========================================================================
+  // 4. 3D DYNAMIC PROGRAMMING (3DDP: Stage X, Cross-Track Y, Speed/Time Profile)
+  // =========================================================================
+  function run3DDynamicProgramming(portA, portB, opts) {
+    skeletonLayer.clearLayers();
+    const baseline = computeSeaBaselinePath(portA, portB, opts);
+    const baseLineGeo = turf.lineString(baseline.map(function(p) { return [normalizeLng(p.lng), p.lat]; }));
+    const totalBaseDist = turf.length(baseLineGeo, { units: 'nauticalmiles' });
+
+    const numStages = Math.max(5, Math.min(12, Math.ceil(totalBaseDist / 140)));
+    const latOffsets = [-2.5, -1.5, -0.75, 0, 0.75, 1.5, 2.5];
+    const speedDelta = Math.max(1.0, parseFloat(document.getElementById('direct-srange').value) || 3.0);
+    const vBase = opts.vesselSpeed;
+    const speedStates = [
+      Math.max(5, vBase - speedDelta),
+      Math.max(5, vBase - speedDelta * 0.5),
+      vBase,
+      Math.min(35, vBase + speedDelta * 0.5),
+      Math.min(35, vBase + speedDelta)
+    ];
+
+    const userTargetEta = parseFloat(document.getElementById('direct-eta').value) || 0;
+    const targetEta = userTargetEta > 0 ? userTargetEta : (totalBaseDist / Math.max(1, vBase));
+
+    const stages = [];
+    stages.push([{ lat: portA.lat, lng: portA.lng }]);
+
+    for (let s = 1; s < numStages; s++) {
+      const frac = s / numStages;
+      const centerPt = turf.along(baseLineGeo, totalBaseDist * frac, { units: 'nauticalmiles' }).geometry.coordinates;
+      const prevPt = turf.along(baseLineGeo, Math.max(0, totalBaseDist * (frac - 0.03)), { units: 'nauticalmiles' }).geometry.coordinates;
+      const nextPt = turf.along(baseLineGeo, Math.min(totalBaseDist, totalBaseDist * (frac + 0.03)), { units: 'nauticalmiles' }).geometry.coordinates;
+      const tangentBrg = turf.bearing(turf.point(prevPt), turf.point(nextPt));
+      const normalBrg = (tangentBrg + 90) % 360;
+
+      const stageNodes = [];
+      latOffsets.forEach(function(offDeg) {
+        const offsetNM = offDeg * 45.0;
+        const shifted = turf.destination(turf.point(centerPt), Math.abs(offsetNM), offsetNM >= 0 ? normalBrg : (normalBrg + 180) % 360, { units: 'nauticalmiles' });
+        const sLat = shifted.geometry.coordinates[1];
+        const sLng = shifted.geometry.coordinates[0];
+        if (!isPointInLand(sLat, sLng)) {
+          stageNodes.push({ lat: sLat, lng: sLng });
+          L.circleMarker([sLat, sLng], {
+            radius: 2.5, color: '#38bdf8', fillOpacity: 0.5, weight: 0, interactive: false
+          }).addTo(skeletonLayer);
+        }
+      });
+      if (stageNodes.length === 0) stageNodes.push({ lat: centerPt[1], lng: centerPt[0] });
+      stages.push(stageNodes);
+    }
+    stages.push([{ lat: portB.lat, lng: portB.lng }]);
+
+    const dp = stages.map(function(nodes) {
+      return nodes.map(function() {
+        return speedStates.map(function() {
+          return { cost: Infinity, time: 0, prevNode: -1, prevSpeed: -1 };
+        });
+      });
+    });
+
+    speedStates.forEach(function(_, spIdx) {
+      dp[0][0][spIdx] = { cost: 0, time: 0, prevNode: -1, prevSpeed: -1 };
+    });
+
+    for (let s = 0; s < stages.length - 1; s++) {
+      for (let i = 0; i < stages[s].length; i++) {
+        const nodeA = stages[s][i];
+        for (let spA = 0; spA < speedStates.length; spA++) {
+          const currState = dp[s][i][spA];
+          if (!isFinite(currState.cost)) continue;
+
+          for (let j = 0; j < stages[s + 1].length; j++) {
+            const nodeB = stages[s + 1][j];
+            if (segmentCrossesLand(nodeA, nodeB)) continue;
+
+            for (let spB = 0; spB < speedStates.length; spB++) {
+              const legSpeed = speedStates[spB];
+              const legEval = computeCurrentLegCost(nodeA, Object.assign({}, nodeB, { legType: 'GC' }), legSpeed);
+              const stress = Math.abs(legSpeed - legEval.groundSpeed) / Math.max(1, legSpeed);
+
+              let stepCost = legEval.fuelIndex * (1 + opts.weatherWeight * 0.4 * stress);
+              if (opts.objective === 'time') stepCost = legEval.timeHours * 1000;
+              else if (opts.objective === 'distance') stepCost = legEval.distNM * 1000;
+
+              const rpmJumpPenalty = Math.abs(spB - spA) * 15;
+              const newTime = currState.time + legEval.timeHours;
+              const newCost = currState.cost + stepCost + rpmJumpPenalty;
+
+              if (newCost < dp[s + 1][j][spB].cost) {
+                dp[s + 1][j][spB] = { cost: newCost, time: newTime, prevNode: i, prevSpeed: spA };
+              }
+            }
+          }
+        }
+      }
+    }
+
+    const lastStage = stages.length - 1;
+    let bestSp = 0;
+    let bestTerminalScore = Infinity;
+    speedStates.forEach(function(_, spIdx) {
+      const st = dp[lastStage][0][spIdx];
+      if (!isFinite(st.cost)) return;
+      const etaErr = Math.abs(st.time - targetEta);
+      const totalScore = st.cost + (opts.objective === 'fuel' ? etaErr * Math.pow(vBase, 3) * 0.85 : 0);
+      if (totalScore < bestTerminalScore) {
+        bestTerminalScore = totalScore;
+        bestSp = spIdx;
+      }
+    });
+
+    if (!isFinite(dp[lastStage][0][bestSp].cost)) {
+      return baseline;
+    }
+
+    const result = [];
+    let currNode = 0;
+    let currSp = bestSp;
+    for (let s = lastStage; s >= 0; s--) {
+      const pt = stages[s][currNode];
+      const st = dp[s][currNode][currSp];
+      result.push({
+        lat: pt.lat,
+        lng: pt.lng,
+        legType: 'GC',
+        xtePort: opts.defaultXte,
+        xteStbd: opts.defaultXte,
+        speed: speedStates[currSp]
+      });
+      currNode = st.prevNode;
+      currSp = st.prevSpeed;
+    }
+    return result.reverse();
+  }
+
+  function applyGlobalSpeed(val) {
+    const num = parseFloat(val) || 14;
+    waypoints.forEach(function(wp) { wp.speed = num; });
+    renderAll();
+  }
+
+  /**
+   * DIRECT (DIviding RECTangles) Weather Routing Algorithm
+   * Based on Jones, Perttunen & Stuckman (1993), Finkel (2003), and
+   * Larsson & Simonsen (2014) "DIRECT Weather Routing" (Chalmers Thesis X-14/300):
+   * - Decision space: N = 3n + 1 dimensions in unit hypercube [0, 1]^N
+   *   (n intermediate waypoint latitudes, n longitudes, and n + 1 leg speeds)
+   * - Trisects potentially optimal hyper-rectangles via Lipschitz lower-bound convex hull
+   * - Evaluates two-stage fuel objective (simpleFuel outside ETA window, complexFuel
+   *   with currents/weather inside ETA window) + exterior penalty g(x) <= 0 for land & ETA.
+   */
+  function computeSeaBaselinePath(portA, portB, opts) {
+    const distOpts = Object.assign({}, opts, { objective: 'distance' });
+    let path = computeOptimalLegPath(portA, portB, distOpts);
+    let hasLand = false;
+    for (let i = 0; i < path.length - 1; i++) {
+      if (segmentCrossesLand(path[i], path[i + 1])) {
+        hasLand = true;
+        break;
+      }
+    }
+    // If direct bounding box cut across a peninsula/island, expand search box southward/outward to find a sea passage
+    if (hasLand) {
+      const widePad = 14.0;
+      const seaPath = solveAStarOnBox(
+        portA, portB,
+        Math.max(-70, Math.min(portA.lat, portB.lat) - widePad),
+        Math.min(70, Math.max(portA.lat, portB.lat) + widePad * 0.5),
+        Math.max(-180, Math.min(portA.lng, portB.lng) - widePad * 0.6),
+        Math.min(180, Math.max(portA.lng, portB.lng) + widePad * 0.6),
+        42,
+        distOpts
+      );
+      if (seaPath && seaPath.length >= 2) {
+        let seaHasLand = false;
+        for (let j = 0; j < seaPath.length - 1; j++) {
+          if (segmentCrossesLand(seaPath[j], seaPath[j + 1])) {
+            seaHasLand = true;
+            break;
+          }
+        }
+        if (!seaHasLand) path = seaPath;
+      }
+    }
+    return path;
+  }
+
+  function runDirectWeatherRouting(portA, portB, opts) {
+    const n = Math.max(1, Math.min(8, parseInt(document.getElementById('direct-n').value, 10) || 4));
+    const maxEvals = Math.max(200, Math.min(25000, parseInt(document.getElementById('direct-evals').value, 10) || 2500));
+    const speedDelta = Math.max(0, parseFloat(document.getElementById('direct-srange').value) || 4);
+    const userTargetEta = parseFloat(document.getElementById('direct-eta').value) || 0;
+
+    // Pre-processing: compute sea-aware baseline path so search corridor stays over navigable water
+    const baselinePath = computeSeaBaselinePath(portA, portB, opts);
+    let baseDist = 0;
+    for (let i = 0; i < baselinePath.length - 1; i++) {
+      baseDist += turf.distance(
+        turf.point([baselinePath[i].lng, baselinePath[i].lat]),
+        turf.point([baselinePath[i + 1].lng, baselinePath[i + 1].lat]),
+        { units: 'nauticalmiles' }
+      );
+    }
+
+    const vAvg = opts.vesselSpeed;
+    const vMin = Math.max(4.0, vAvg - speedDelta);
+    const vMax = Math.min(40.0, vAvg + speedDelta);
+    const targetEta = userTargetEta > 0 ? userTargetEta : (baseDist / Math.max(1, vAvg));
+    const offTime = Math.max(2.0, targetEta * 0.05);
+
+    const baseLine = turf.lineString(baselinePath.map(function(p) { return [p.lng, p.lat]; }));
+    const corridorHalfDeg = Math.max(1.8, Math.min(8.0, (baseDist / 100) * 0.16));
+
+    const bounds = [];
+    const anchorPts = [];
+    for (let k = 1; k <= n; k++) {
+      const frac = k / (n + 1);
+      let pt;
+      try {
+        pt = turf.along(baseLine, baseDist * frac, { units: 'nauticalmiles' }).geometry.coordinates;
+      } catch (e) {
+        pt = [
+          portA.lng + (portB.lng - portA.lng) * frac,
+          portA.lat + (portB.lat - portA.lat) * frac
+        ];
+      }
+      anchorPts.push({ lng: pt[0], lat: pt[1] });
+    }
+
+    // Dimensions 0 .. n-1: intermediate waypoint latitudes centered on sea baseline
+    for (let k = 0; k < n; k++) {
+      bounds.push([
+        Math.max(-72, anchorPts[k].lat - corridorHalfDeg),
+        Math.min(72, anchorPts[k].lat + corridorHalfDeg)
+      ]);
+    }
+    // Dimensions n .. 2n-1: intermediate waypoint longitudes
+    for (let k = 0; k < n; k++) {
+      bounds.push([
+        Math.max(-180, anchorPts[k].lng - corridorHalfDeg),
+        Math.min(180, anchorPts[k].lng + corridorHalfDeg)
+      ]);
+    }
+    // Dimensions 2n .. 3n: entrance speeds for the n + 1 legs
+    for (let k = 0; k <= n; k++) {
+      bounds.push([vMin, vMax]);
+    }
+
+    const N = 3 * n + 1;
+
+    function decodeVector(uVec) {
+      const pts = [{
+        lat: portA.lat,
+        lng: portA.lng,
+        legType: opts.defaultMode,
+        xtePort: opts.defaultXte,
+        xteStbd: opts.defaultXte,
+        speed: vAvg
+      }];
+      for (let k = 0; k < n; k++) {
+        const lat = bounds[k][0] + uVec[k] * (bounds[k][1] - bounds[k][0]);
+        const lng = bounds[n + k][0] + uVec[n + k] * (bounds[n + k][1] - bounds[n + k][0]);
+        const spd = bounds[2 * n + k][0] + uVec[2 * n + k] * (bounds[2 * n + k][1] - bounds[2 * n + k][0]);
+        pts.push({
+          lat: lat,
+          lng: lng,
+          legType: 'GC',
+          xtePort: opts.defaultXte,
+          xteStbd: opts.defaultXte,
+          speed: spd
+        });
+      }
+      const endSpd = bounds[3 * n][0] + uVec[3 * n] * (bounds[3 * n][1] - bounds[3 * n][0]);
+      pts.push({
+        lat: portB.lat,
+        lng: portB.lng,
+        legType: 'GC',
+        xtePort: opts.defaultXte,
+        xteStbd: opts.defaultXte,
+        speed: endSpd
+      });
+      return pts;
+    }
+
+    let evalCount = 0;
+    let bestFeasible = null;
+    let bestOverall = null;
+
+    function evaluatePoint(uVec) {
+      evalCount++;
+      const route = decodeVector(uVec);
+      let totalDist = 0;
+      let totalTime = 0;
+      let simpleFuel = 0;
+      let landViolations = 0;
+      let trafficViolation = 0;
+
+      const trafficZones = getTrafficPolygons();
+
+      for (let i = 0; i < route.length - 1; i++) {
+        const a = route[i];
+        const b = route[i + 1];
+        const legSpeed = b.speed || vAvg;
+        const dist = turf.distance(turf.point([a.lng, a.lat]), turf.point([b.lng, b.lat]), { units: 'nauticalmiles' });
+        totalDist += dist;
+        totalTime += dist / Math.max(1.0, legSpeed);
+        simpleFuel += Math.pow(legSpeed, 3) * (dist / Math.max(1.0, legSpeed));
+
+        // Strict land check along leg segment
+        const samples = 16;
+        for (let s = 0; s <= samples; s++) {
+          const t = s / samples;
+          const sLat = a.lat + (b.lat - a.lat) * t;
+          const sLng = a.lng + (b.lng - a.lng) * t;
+          if (isPointInLand(sLat, sLng)) {
+            landViolations += Math.max(5, dist / samples);
+          }
+        }
+        if (segmentCrossesLand(a, b)) {
+          landViolations += Math.max(10, dist * 0.25);
+        }
+
+        if (trafficZones.length > 0 && opts.trafficWeight > 0) {
+          const segLine = turf.lineString([[a.lng, a.lat], [b.lng, b.lat]]);
+          trafficZones.forEach(function(z) {
+            try {
+              if (turf.booleanIntersects(segLine, z)) {
+                trafficViolation += dist * Number((z.properties && z.properties.density) || 0.5);
+              }
+            } catch (e) {}
+          });
+        }
+      }
+
+      const etaDiff = Math.abs(totalTime - targetEta);
+      let fuelCost = simpleFuel;
+      let complexTime = totalTime;
+
+      if (etaDiff <= offTime * 2.5 && landViolations === 0) {
+        let cFuel = 0;
+        let cTime = 0;
+        for (let i = 0; i < route.length - 1; i++) {
+          const a = route[i];
+          const b = route[i + 1];
+          const legSpeed = b.speed || vAvg;
+          const legCost = computeCurrentLegCost(a, b, legSpeed);
+          cTime += legCost.timeHours;
+          if (opts.objective === 'distance') {
+            cFuel += legCost.distNM * 1000;
+          } else if (opts.objective === 'time') {
+            cFuel += legCost.timeHours * 1000;
+          } else {
+            const stress = Math.abs(legSpeed - legCost.groundSpeed) / Math.max(1, legSpeed);
+            cFuel += legCost.fuelIndex * (1 + opts.weatherWeight * 0.4 * stress);
+          }
+        }
+        fuelCost = cFuel;
+        complexTime = cTime;
+      } else if (opts.objective === 'distance') {
+        fuelCost = totalDist * 1000;
+      } else if (opts.objective === 'time') {
+        fuelCost = totalTime * 1000;
+      }
+
+      const finalEtaDiff = Math.abs(complexTime - targetEta);
+      const etaViolation = Math.max(0, finalEtaDiff - (offTime * 0.5));
+
+      const scaleRef = Math.max(1000, Math.pow(vAvg, 3) * targetEta);
+      const muLand = scaleRef * 500.0;
+      const muEta = scaleRef * 2.5;
+      const muTraffic = scaleRef * 0.08 * opts.trafficWeight;
+
+      const penalizedObj = fuelCost +
+        muLand * landViolations +
+        muEta * etaViolation +
+        muTraffic * trafficViolation;
+
+      const isFeasible = (landViolations === 0 && etaViolation <= offTime);
+      if (isFeasible && (!bestFeasible || penalizedObj < bestFeasible.obj)) {
+        bestFeasible = { obj: penalizedObj, route: route, eta: complexTime, dist: totalDist, feasible: true };
+      }
+      if (!bestOverall || penalizedObj < bestOverall.obj) {
+        bestOverall = { obj: penalizedObj, route: route, eta: complexTime, dist: totalDist, feasible: isFeasible };
+      }
+      return penalizedObj;
+    }
+
+    const c1 = Array(N).fill(0.5);
+    const l1 = Array(N).fill(1.0);
+    const f1 = evaluatePoint(c1);
+    const rects = [{ c: c1, l: l1, f: f1 }];
+
+    function rectDiameter(lVec) {
+      let sq = 0;
+      for (let i = 0; i < N; i++) sq += (lVec[i] * 0.5) * (lVec[i] * 0.5);
+      return Math.sqrt(sq);
+    }
+
+    function divideRectangle(rectIdx) {
+      const rect = rects[rectIdx];
+      let maxLen = 0;
+      for (let i = 0; i < N; i++) {
+        if (rect.l[i] > maxLen) maxLen = rect.l[i];
+      }
+      const delta = maxLen / 3.0;
+      const longDims = [];
+      for (let i = 0; i < N; i++) {
+        if (Math.abs(rect.l[i] - maxLen) <= 1e-12) longDims.push(i);
+      }
+
+      const samples = [];
+      for (let idx = 0; idx < longDims.length; idx++) {
+        const dim = longDims[idx];
+        const cPlus = rect.c.slice();
+        const cMinus = rect.c.slice();
+        cPlus[dim] += delta;
+        cMinus[dim] -= delta;
+        const fPlus = evaluatePoint(cPlus);
+        const fMinus = evaluatePoint(cMinus);
+        samples.push({
+          dim: dim,
+          cPlus: cPlus,
+          fPlus: fPlus,
+          cMinus: cMinus,
+          fMinus: fMinus,
+          w: Math.min(fPlus, fMinus)
+        });
+      }
+
+      samples.sort(function(a, b) { return a.w - b.w; });
+
+      const newLen = rect.l.slice();
+      for (let s = 0; s < samples.length; s++) {
+        const item = samples[s];
+        newLen[item.dim] = delta;
+        rects.push({ c: item.cPlus, l: newLen.slice(), f: item.fPlus });
+        rects.push({ c: item.cMinus, l: newLen.slice(), f: item.fMinus });
+      }
+      rect.l = newLen;
+    }
+
+    const eps = 1e-4;
+    while (evalCount < maxEvals) {
+      let fMin = Infinity;
+      for (let i = 0; i < rects.length; i++) {
+        if (rects[i].f < fMin) fMin = rects[i].f;
+      }
+
+      const groups = new Map();
+      for (let i = 0; i < rects.length; i++) {
+        const dKey = rectDiameter(rects[i].l).toFixed(10);
+        const existing = groups.get(dKey);
+        if (!existing || rects[i].f < existing.f) {
+          groups.set(dKey, { idx: i, d: parseFloat(dKey), f: rects[i].f });
+        }
+      }
+
+      const hullCandidates = Array.from(groups.values()).sort(function(a, b) { return a.d - b.d; });
+      const potentiallyOptimal = [];
+
+      for (let j = 0; j < hullCandidates.length; j++) {
+        const cand = hullCandidates[j];
+        let kLow = 0;
+        let kHigh = Infinity;
+
+        for (let i = 0; i < hullCandidates.length; i++) {
+          if (i === j) continue;
+          const other = hullCandidates[i];
+          if (other.d < cand.d) {
+            const slope = (cand.f - other.f) / (cand.d - other.d);
+            if (slope > kLow) kLow = slope;
+          } else if (other.d > cand.d) {
+            const slope = (other.f - cand.f) / (other.d - cand.d);
+            if (slope < kHigh) kHigh = slope;
+          }
+        }
+
+        if (kLow <= kHigh) {
+          const threshold = fMin - eps * Math.abs(fMin);
+          if (cand.d === 0 || (cand.f - kLow * cand.d) <= threshold) {
+            potentiallyOptimal.push(cand.idx);
+          }
+        }
+      }
+
+      if (potentiallyOptimal.length === 0) {
+        let bestIdx = 0;
+        for (let i = 1; i < rects.length; i++) {
+          if (rects[i].f < rects[bestIdx].f) bestIdx = i;
+        }
+        potentiallyOptimal.push(bestIdx);
+      }
+
+      for (let p = 0; p < potentiallyOptimal.length && evalCount < maxEvals; p++) {
+        divideRectangle(potentiallyOptimal[p]);
+      }
+    }
+
+    const chosen = bestFeasible || bestOverall;
+    return {
+      waypoints: chosen ? chosen.route : baselinePath,
+      evals: evalCount,
+      dims: N,
+      feasible: chosen ? chosen.feasible : false,
+      targetEta: targetEta,
+      actualEta: chosen ? chosen.eta : targetEta
+    };
   }
 
   async function runOptimalRouting() {
-    if (waypoints.length < 2) applySelectedPorts();
-    if (waypoints.length < 2) return;
+    if (waypoints.length < 2) {
+      applySelectedPorts();
+    }
+    if (waypoints.length < 2) {
+      document.getElementById('opt-status').textContent = 'Select Port A & Port B or place 2 waypoints first.';
+      return;
+    }
     const statusEl = document.getElementById('opt-status');
     const algo = document.getElementById('opt-algo').value;
-    statusEl.textContent = 'Running ' + algo + ' optimizer...';
-    if (!currentGrid) await fetchCurrentField();
+    statusEl.textContent = algo === 'direct'
+      ? 'Sampling currents & running DIRECT (DIviding RECTangles)...'
+      : 'Sampling ocean currents & running route optimizer...';
+
+    if (!currentGrid) {
+      await fetchCurrentField();
+    }
+
     saveSnapshot();
-    const opts = getOptimizerOptions(), portA = waypoints[0], portB = waypoints[waypoints.length - 1];
-    skeletonLayer.clearLayers();
-    let raw = algo === 'direct' ? runDirectWeatherRouting(portA, portB, opts).waypoints : computeOptimalLegPath(portA, portB, opts);
-    waypoints = autoSelectLegModes(raw).map(function(wp, idx){
-      return { id: String(Date.now()) + idx, name: idx === 0 ? portA.name : (idx === raw.length - 1 ? portB.name : 'WP' + String(idx).padStart(2, '0')), lat: wp.lat, lng: wp.lng, legType: wp.legType || opts.defaultMode, xtePort: opts.defaultXte, xteStbd: opts.defaultXte, speed: opts.vesselSpeed };
+    const opts = getOptimizerOptions();
+    const portA = waypoints[0];
+    const portB = waypoints[waypoints.length - 1];
+
+    let rawOptimized = [];
+    let summaryMsg = '';
+
+    const t0 = performance.now();
+    if (algo === 'hybrid_vv') {
+      rawOptimized = runVoronoiVisibilityRouting(portA, portB, opts);
+      const elapsedMs = Math.round(performance.now() - t0);
+      summaryMsg = 'Voronoi-Visibility Hybrid (' + elapsedMs + 'ms) • ' + rawOptimized.length + ' WPs • Margin ' + (document.getElementById('coast-clearance').value || 3) + ' NM.';
+    } else if (algo === 'lazy_theta') {
+      rawOptimized = runLazyThetaStarRouting(portA, portB, opts);
+      const elapsedMs = Math.round(performance.now() - t0);
+      summaryMsg = 'Lazy Theta* Any-Angle (' + elapsedMs + 'ms) • ' + rawOptimized.length + ' WPs (' + (rawOptimized.length - 1) + ' legs).';
+    } else if (algo === 'isochrone') {
+      rawOptimized = runModifiedIsochroneRouting(portA, portB, opts);
+      const elapsedMs = Math.round(performance.now() - t0);
+      summaryMsg = 'Modified Isochrone Wavefront (' + elapsedMs + 'ms) • ' + rawOptimized.length + ' WPs.';
+    } else if (algo === 'dp3d') {
+      rawOptimized = run3DDynamicProgramming(portA, portB, opts);
+      const elapsedMs = Math.round(performance.now() - t0);
+      summaryMsg = '3D Dynamic Programming (' + elapsedMs + 'ms) • Co-optimized track & speed profile.';
+    } else if (algo === 'direct') {
+      skeletonLayer.clearLayers();
+      const res = runDirectWeatherRouting(portA, portB, opts);
+      const elapsedMs = Math.round(performance.now() - t0);
+      rawOptimized = res.waypoints;
+      summaryMsg = 'DIRECT (' + res.dims + 'D, ' + res.evals + ' evals in ' + elapsedMs + 'ms) • ETA ' +
+        res.actualEta.toFixed(1) + 'h / Target ' + res.targetEta.toFixed(1) + 'h' +
+        (res.feasible ? '' : ' [Penalty-adjusted]');
+    } else {
+      skeletonLayer.clearLayers();
+      rawOptimized = computeOptimalLegPath(portA, portB, opts).map(function(wp) {
+        return Object.assign({}, wp, { speed: opts.vesselSpeed });
+      });
+      summaryMsg = 'A* (' + opts.objective.toUpperCase() + ') into ' + rawOptimized.length + ' WPs (' + (rawOptimized.length - 1) + ' legs).';
+    }
+
+    const withModes = autoSelectLegModes(rawOptimized);
+
+    waypoints = withModes.map(function(wp, idx) {
+      return {
+        id: wp.id || (String(Date.now()) + Math.random()),
+        name: idx === 0 ? portA.name : (idx === withModes.length - 1 ? portB.name : ('WP' + String(idx).padStart(2, '0'))),
+        lat: wp.lat,
+        lng: wp.lng,
+        legType: wp.legType || opts.defaultMode,
+        xtePort: wp.xtePort ?? opts.defaultXte,
+        xteStbd: wp.xteStbd ?? opts.defaultXte,
+        speed: wp.speed || opts.vesselSpeed
+      };
     });
+
     renderAll();
-    map.fitBounds(L.latLngBounds(waypoints.map(function(w){return [w.lat, w.lng];})), { padding: [50, 50] });
-    statusEl.textContent = 'Optimized (' + algo + ') into ' + waypoints.length + ' WPs.';
+    if (waypoints.length > 0) {
+      map.fitBounds(L.latLngBounds(waypoints.map(function(w) { return [w.lat, w.lng]; })), { padding: [50, 50] });
+    }
+    statusEl.textContent = summaryMsg;
   }
 
   function runMultiStopAndLegOpt() {
-    if (waypoints.length < 2) return;
+    if (waypoints.length < 2) {
+      document.getElementById('opt-status').textContent = 'Add waypoints first to run 2-opt & leg-mode selection.';
+      return;
+    }
     saveSnapshot();
-    waypoints = autoSelectLegModes(waypoints);
+    const opts = getOptimizerOptions();
+    const ordered = optimizeWaypointOrder2Opt(waypoints, opts);
+    waypoints = autoSelectLegModes(ordered);
     renderAll();
-    document.getElementById('opt-status').textContent = 'Updated automatic RL/GC leg modes.';
+    document.getElementById('opt-status').textContent = 'Applied 2-opt stop ordering & automatic RL/GC leg selection.';
   }
 
-  function applySelectedPorts() {
-    const pA = PORTS[parseInt(document.getElementById('port-a').value, 10) || 0], pB = PORTS[parseInt(document.getElementById('port-b').value, 10) || 0];
-    if (!pA || pA.lat === null || !pB || pB.lat === null) return;
-    saveSnapshot();
-    const spd = parseFloat(document.getElementById('vessel-speed').value) || 14, mode = document.getElementById('default-mode').value, xte = parseFloat(document.getElementById('default-xte').value) || 0.5;
-    waypoints = [
-      { id: 'a', name: pA.name, lat: pA.lat, lng: pA.lng, legType: mode, xtePort: xte, xteStbd: xte, speed: spd },
-      { id: 'b', name: pB.name, lat: pB.lat, lng: pB.lng, legType: mode, xtePort: xte, xteStbd: xte, speed: spd }
-    ];
+  function saveSnapshot() {
+    historyStack.push(JSON.stringify(waypoints));
+    if (historyStack.length > 50) historyStack.shift();
+    redoStack = [];
+    updateHistoryButtons();
+  }
+
+  function undo() {
+    if (historyStack.length === 0) return;
+    redoStack.push(JSON.stringify(waypoints));
+    waypoints = JSON.parse(historyStack.pop());
+    updateHistoryButtons();
     renderAll();
-    map.fitBounds(L.latLngBounds([[pA.lat, pA.lng], [pB.lat, pB.lng]]), { padding: [60, 60] });
   }
-  function renderHazards() {
-    hazardLayer.clearLayers();
-    hazardFeatures.forEach(function(feat){ L.geoJSON(feat, { style: { color: '#f59e0b', weight: 1.5, dashArray: '4,4', fillOpacity: 0.14, interactive: false } }).addTo(hazardLayer); });
+
+  function redo() {
+    if (redoStack.length === 0) return;
+    historyStack.push(JSON.stringify(waypoints));
+    waypoints = JSON.parse(redoStack.pop());
+    updateHistoryButtons();
+    renderAll();
   }
-  renderHazards();
-  function handleHazardGeoJson(ev) {
-    const f = ev.target.files[0]; if (!f) return;
-    const r = new FileReader();
-    r.onload = function(e){ try { const p = JSON.parse(e.target.result); (p.type === 'FeatureCollection' ? p.features : [p]).forEach(function(x){ if (x && x.geometry) hazardFeatures.push(x); }); renderHazards(); } catch(_){} };
-    r.readAsText(f);
+
+  function updateHistoryButtons() {
+    document.getElementById('btn-undo').disabled = historyStack.length === 0;
+    document.getElementById('btn-redo').disabled = redoStack.length === 0;
   }
-  function saveSnapshot() { historyStack.push(JSON.stringify(waypoints)); redoStack = []; updateHistoryButtons(); }
-  function undo() { if (!historyStack.length) return; redoStack.push(JSON.stringify(waypoints)); waypoints = JSON.parse(historyStack.pop()); updateHistoryButtons(); renderAll(); }
-  function redo() { if (!redoStack.length) return; historyStack.push(JSON.stringify(waypoints)); waypoints = JSON.parse(redoStack.pop()); updateHistoryButtons(); renderAll(); }
-  function updateHistoryButtons() { document.getElementById('btn-undo').disabled = !historyStack.length; document.getElementById('btn-redo').disabled = !redoStack.length; }
-  function clearRoute() { saveSnapshot(); waypoints = []; renderAll(); }
-  function applyGlobalXTE(v) { const n = parseFloat(v) || 0; waypoints.forEach(function(w){w.xtePort = n; w.xteStbd = n;}); renderAll(); }
-  function applyGlobalSpeed(v) { const n = parseFloat(v) || 14; waypoints.forEach(function(w){w.speed = n;}); renderAll(); }
-  function toggleLegMode(i) { saveSnapshot(); waypoints[i].legType = waypoints[i].legType === 'RL' ? 'GC' : 'RL'; renderAll(); }
-  function deleteWaypoint(i) { saveSnapshot(); waypoints.splice(i, 1); renderAll(); }
-  function updateWpField(i, f, v) { saveSnapshot(); waypoints[i][f] = v; renderAll(); }
+
+  document.addEventListener('keydown', function(e) {
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); undo(); }
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'y') { e.preventDefault(); redo(); }
+  });
+
+  function findNearestLegInVicinity(clickLatLng, thresholdPx) {
+    if (waypoints.length < 2) return null;
+    const p = map.latLngToContainerPoint(clickLatLng);
+    let best = null;
+
+    for (let i = 0; i < waypoints.length - 1; i++) {
+      const leg = computeLegGeometry(waypoints[i], waypoints[i + 1]);
+      for (let s = 0; s < leg.coords.length - 1; s++) {
+        const a = map.latLngToContainerPoint(leg.coords[s]);
+        const b = map.latLngToContainerPoint(leg.coords[s + 1]);
+
+        const abx = b.x - a.x;
+        const aby = b.y - a.y;
+        const lenSq = abx * abx + aby * aby;
+
+        let t = 0;
+        if (lenSq > 0) {
+          t = ((p.x - a.x) * abx + (p.y - a.y) * aby) / lenSq;
+          t = Math.max(0, Math.min(1, t));
+        }
+
+        const projX = a.x + t * abx;
+        const projY = a.y + t * aby;
+        const dx = p.x - projX;
+        const dy = p.y - projY;
+        const distPx = Math.sqrt(dx * dx + dy * dy);
+
+        const distToStart = Math.hypot(p.x - map.latLngToContainerPoint([waypoints[i].lat, waypoints[i].lng]).x,
+                                       p.y - map.latLngToContainerPoint([waypoints[i].lat, waypoints[i].lng]).y);
+        const distToEnd = Math.hypot(p.x - map.latLngToContainerPoint([waypoints[i + 1].lat, waypoints[i + 1].lng]).x,
+                                     p.y - map.latLngToContainerPoint([waypoints[i + 1].lat, waypoints[i + 1].lng]).y);
+
+        if (distPx <= thresholdPx && distToStart > 12 && distToEnd > 12) {
+          if (!best || distPx < best.distPx) {
+            best = {
+              insertIndex: i + 1,
+              distPx: distPx,
+              snappedLatLng: map.containerPointToLatLng([projX, projY])
+            };
+          }
+        }
+      }
+    }
+    return best;
+  }
 
   map.on('click', function(e) {
     if (activeDragIndex !== null) return;
     saveSnapshot();
-    const mode = document.getElementById('default-mode').value, xte = parseFloat(document.getElementById('default-xte').value) || 0.5, spd = parseFloat(document.getElementById('vessel-speed').value) || 14;
-    waypoints.push({ id: String(Date.now()), name: 'WP' + String(waypoints.length + 1).padStart(2, '0'), lat: e.latlng.lat, lng: e.latlng.lng, legType: mode, xtePort: xte, xteStbd: xte, speed: spd });
+    hoverPreviewLayer.clearLayers();
+
+    const defaultMode = document.getElementById('default-mode').value;
+    const defaultXte = parseFloat(document.getElementById('default-xte').value) || 0;
+    const vicinityMatch = findNearestLegInVicinity(e.latlng, 45);
+
+    if (vicinityMatch) {
+      const insertIdx = vicinityMatch.insertIndex;
+      const targetLeg = waypoints[insertIdx];
+      waypoints.splice(insertIdx, 0, {
+        id: String(Date.now()) + Math.random(),
+        name: 'WP' + String(insertIdx + 1).padStart(3, '0'),
+        lat: e.latlng.lat,
+        lng: e.latlng.lng,
+        legType: targetLeg ? targetLeg.legType : defaultMode,
+        xtePort: targetLeg ? targetLeg.xtePort : defaultXte,
+        xteStbd: targetLeg ? targetLeg.xteStbd : defaultXte
+      });
+    } else {
+      const label = waypoints.length === 0 ? 'PORT_A' : ('WP' + String(waypoints.length + 1).padStart(3, '0'));
+      waypoints.push({
+        id: String(Date.now()) + Math.random(),
+        name: label,
+        lat: e.latlng.lat,
+        lng: e.latlng.lng,
+        legType: defaultMode,
+        xtePort: defaultXte,
+        xteStbd: defaultXte
+      });
+    }
+
     renderAll();
   });
 
-  function computeLegGeometry(wpA, wpB) {
-    const a = turf.point([wpA.lng, wpA.lat]), b = turf.point([wpB.lng, wpB.lat]), mode = wpB.legType || 'RL';
-    const distNM = mode === 'RL' ? turf.rhumbDistance(a, b, { units: 'nauticalmiles' }) : turf.distance(a, b, { units: 'nauticalmiles' });
-    const coords = mode === 'GC' ? turf.greatCircle(a, b, { npoints: 48 }).geometry.coordinates.map(function(c){return [c[1], c[0]];}) : [[wpA.lat, wpA.lng], [wpB.lat, wpB.lng]];
-    return { mode: mode, coords: coords, distNM: distNM, midLatLng: coords[Math.floor(coords.length / 2)] };
+  map.on('mousemove', function(e) {
+    if (activeDragIndex !== null) {
+      hoverPreviewLayer.clearLayers();
+      waypoints[activeDragIndex].lat = e.latlng.lat;
+      waypoints[activeDragIndex].lng = e.latlng.lng;
+      renderAll(false);
+      return;
+    }
+
+    hoverPreviewLayer.clearLayers();
+    const vicinityMatch = findNearestLegInVicinity(e.latlng, 45);
+    if (vicinityMatch) {
+      const idx = vicinityMatch.insertIndex;
+      const wpPrev = waypoints[idx - 1];
+      const wpNext = waypoints[idx];
+
+      L.polyline([[wpPrev.lat, wpPrev.lng], [e.latlng.lat, e.latlng.lng], [wpNext.lat, wpNext.lng]], {
+        color: '#38bdf8',
+        weight: 2,
+        dashArray: '5, 5',
+        interactive: false
+      }).addTo(hoverPreviewLayer);
+
+      L.circleMarker([e.latlng.lat, e.latlng.lng], {
+        radius: 6,
+        color: '#38bdf8',
+        fillColor: '#ffffff',
+        fillOpacity: 0.9,
+        weight: 2,
+        interactive: false
+      }).addTo(hoverPreviewLayer);
+
+      map.getContainer().style.cursor = 'copy';
+    } else {
+      map.getContainer().style.cursor = '';
+    }
+  });
+
+  map.on('mouseup', function() {
+    if (activeDragIndex === null) return;
+    activeDragIndex = null;
+    map.dragging.enable();
+    map.getContainer().style.cursor = '';
+    renderSidebar();
+  });
+
+  function deleteWaypoint(index) {
+    saveSnapshot();
+    waypoints.splice(index, 1);
+    renderAll();
   }
+
+  function toggleLegMode(index) {
+    saveSnapshot();
+    waypoints[index].legType = waypoints[index].legType === 'RL' ? 'GC' : 'RL';
+    renderAll();
+  }
+
+  function applyGlobalXTE(val) {
+    const num = parseFloat(val) || 0;
+    saveSnapshot();
+    waypoints.forEach(function(wp) { wp.xtePort = num; wp.xteStbd = num; });
+    renderAll();
+  }
+
+  function clearRoute() {
+    if (waypoints.length === 0) return;
+    saveSnapshot();
+    waypoints = [];
+    renderAll();
+  }
+
+  function computeLegGeometry(wpA, wpB) {
+    const fromPt = turf.point([wpA.lng, wpA.lat]);
+    const toPt = turf.point([wpB.lng, wpB.lat]);
+    const mode = wpB.legType || 'RL';
+
+    let coords = [];
+    let distNM = 0;
+    let initBearing = 0;
+    let finalBearing = 0;
+
+    if (mode === 'RL') {
+      distNM = turf.rhumbDistance(fromPt, toPt, { units: 'nauticalmiles' });
+      initBearing = (turf.rhumbBearing(fromPt, toPt) + 360) % 360;
+      finalBearing = initBearing;
+      coords = [[wpA.lat, wpA.lng], [wpB.lat, wpB.lng]];
+    } else {
+      distNM = turf.distance(fromPt, toPt, { units: 'nauticalmiles' });
+      initBearing = (turf.bearing(fromPt, toPt) + 360) % 360;
+      finalBearing = (turf.bearing(toPt, fromPt) + 180) % 360;
+      const gc = turf.greatCircle(fromPt, toPt, { npoints: 48 });
+      if (gc.geometry.type === 'LineString') {
+        coords = gc.geometry.coordinates.map(function(c) { return [c[1], c[0]]; });
+      } else {
+        coords = [[wpA.lat, wpA.lng], [wpB.lat, wpB.lng]];
+      }
+    }
+
+    const midLatLng = coords[Math.floor(coords.length / 2)];
+    return { mode: mode, coords: coords, distNM: distNM, initBearing: initBearing, finalBearing: finalBearing, midLatLng: midLatLng };
+  }
+
   function renderAll(updateSidebar) {
     if (updateSidebar === undefined) updateSidebar = true;
-    xteLayer.clearLayers(); routeLayer.clearLayers(); labelLayer.clearLayers(); handlesLayer.clearLayers();
-    const spd = parseFloat(document.getElementById('vessel-speed').value) || 14, draft = parseFloat(document.getElementById('vessel-draft').value) || 11.5;
-    let totalDist = 0, totalHours = 0, totalFuel = 0, maxSquat = 0;
-    for (let i = 0; i < waypoints.length - 1; i++) {
-      const wpA = waypoints[i], wpB = waypoints[i + 1], leg = computeLegGeometry(wpA, wpB), c = computeCurrentLegCost(wpA, wpB, wpB.speed || spd);
-      totalDist += leg.distNM; totalHours += c.timeHours; totalFuel += ((18 + draft * 1.45) / 24) * Math.pow((wpB.speed || spd) / 14, 3) * c.timeHours;
-      maxSquat = Math.max(maxSquat, 0.72 * Math.pow(wpB.speed || spd, 2) / (leg.distNM < 60 ? 50 : 100));
-      L.polyline(leg.coords, { color: leg.mode === 'GC' ? '#f97316' : '#10b981', weight: 3, dashArray: leg.mode === 'GC' ? '6,4' : null }).addTo(routeLayer);
+    isochroneLayer.clearLayers();
+    xteLayer.clearLayers();
+    routeLayer.clearLayers();
+    labelLayer.clearLayers();
+    handlesLayer.clearLayers();
+
+    const vesselSpeed = parseFloat(document.getElementById('vessel-speed').value) || 14;
+    const vesselDraft = parseFloat(document.getElementById('vessel-draft').value) || 11.5;
+    let totalDist = 0;
+    let totalHours = 0;
+    let totalFuelTons = 0;
+    let maxSquatMeters = 0;
+
+    if (document.getElementById('show-isochrones').checked && waypoints.length > 0) {
+      [3, 6, 9, 12].forEach(function(hrs, idx) {
+        const ring = buildIsochroneRing(waypoints[0], vesselSpeed, hrs);
+        L.polygon(ring, {
+          color: '#38bdf8',
+          weight: 1,
+          dashArray: '3, 4',
+          fillOpacity: 0.03 * (4 - idx),
+          interactive: false
+        }).addTo(isochroneLayer);
+      });
     }
-    waypoints.forEach(function(wp, idx){
-      const m = L.circleMarker([wp.lat, wp.lng], { radius: 7, color: '#fff', fillColor: idx === 0 ? '#16a34a' : (idx === waypoints.length - 1 ? '#dc2626' : '#2563eb'), fillOpacity: 1, weight: 2 }).bindTooltip(wp.name).addTo(handlesLayer);
-      m.on('contextmenu', function(e){ L.DomEvent.stopPropagation(e); deleteWaypoint(idx); });
+
+    for (let i = 0; i < waypoints.length - 1; i++) {
+      (function(idx) {
+        const wpA = waypoints[idx];
+        const wpB = waypoints[idx + 1];
+        const leg = computeLegGeometry(wpA, wpB);
+        const legPlanSpeed = wpB.speed || vesselSpeed;
+        const curCost = computeCurrentLegCost(wpA, wpB, legPlanSpeed);
+        const stress = Math.abs(legPlanSpeed - curCost.groundSpeed) / Math.max(1, legPlanSpeed);
+        const legFuel = estimateFuelTonsPerHour(legPlanSpeed, vesselDraft, stress) * curCost.timeHours;
+        const isCoastal = leg.distNM < 60;
+        const legSquat = estimateDynamicSquat(legPlanSpeed, vesselDraft, isCoastal);
+        totalDist += leg.distNM;
+        totalHours += curCost.timeHours;
+        totalFuelTons += legFuel;
+        if (legSquat > maxSquatMeters) maxSquatMeters = legSquat;
+
+        const maxXte = Math.max(wpB.xtePort || 0, wpB.xteStbd || 0);
+        const xteClear = isXteClearOfLand(wpA, wpB, maxXte);
+        const legClear = !segmentCrossesLand(wpA, wpB);
+
+        if (maxXte > 0 && leg.distNM > 0.01) {
+          try {
+            const lineGeo = turf.lineString(leg.coords.map(function(c) { return [c[1], c[0]]; }));
+            const corridor = turf.buffer(lineGeo, maxXte, { units: 'nauticalmiles' });
+            L.geoJSON(corridor, {
+              style: {
+                color: xteClear ? '#38bdf8' : '#ef4444',
+                weight: 1,
+                fillColor: xteClear ? '#38bdf8' : '#ef4444',
+                fillOpacity: 0.14,
+                interactive: false
+              }
+            }).addTo(xteLayer);
+          } catch (err) {}
+        }
+
+        L.polyline(leg.coords, {
+          color: !legClear ? '#f43f5e' : (leg.mode === 'GC' ? '#f97316' : '#10b981'),
+          weight: 3,
+          dashArray: leg.mode === 'GC' ? '6, 4' : null
+        }).addTo(routeLayer);
+
+        const badgeIcon = L.divIcon({
+          className: '',
+          html: '<div class="leg-label-icon" title="Click to toggle RL/GC"><b>' + leg.mode + '</b></div>',
+          iconSize: [36, 20],
+          iconAnchor: [18, -6]
+        });
+        const badgeMarker = L.marker(leg.midLatLng, { icon: badgeIcon }).addTo(labelLayer);
+        badgeMarker.on('click', function(e) { L.DomEvent.stopPropagation(e); toggleLegMode(idx + 1); });
+
+        const ghost = L.circleMarker(leg.midLatLng, {
+          radius: 5, color: '#38bdf8', fillColor: '#ffffff', fillOpacity: 0.9, weight: 1.5
+        }).addTo(handlesLayer);
+
+        ghost.on('mousedown', function(e) {
+          L.DomEvent.stopPropagation(e);
+          saveSnapshot();
+          const newIdx = idx + 1;
+          waypoints.splice(newIdx, 0, {
+            id: String(Date.now()) + Math.random(),
+            name: 'WP' + String(newIdx + 1).padStart(3, '0'),
+            lat: leg.midLatLng[0],
+            lng: leg.midLatLng[1],
+            legType: wpB.legType,
+            xtePort: wpB.xtePort,
+            xteStbd: wpB.xteStbd
+          });
+          activeDragIndex = newIdx;
+          map.dragging.disable();
+          map.getContainer().style.cursor = 'grabbing';
+          renderAll(false);
+        });
+      })(i);
+    }
+
+    waypoints.forEach(function(wp, idx) {
+      const marker = L.circleMarker([wp.lat, wp.lng], {
+        radius: 7,
+        color: '#ffffff',
+        fillColor: idx === 0 ? '#16a34a' : (idx === waypoints.length - 1 ? '#dc2626' : '#2563eb'),
+        fillOpacity: 1,
+        weight: 2
+      }).addTo(handlesLayer);
+
+      marker.bindTooltip(wp.name, { direction: 'top', offset: [0, -6] });
+
+      marker.on('mousedown', function(e) {
+        if (e.originalEvent.button !== 0) return;
+        L.DomEvent.stopPropagation(e);
+        saveSnapshot();
+        activeDragIndex = idx;
+        map.dragging.disable();
+        map.getContainer().style.cursor = 'grabbing';
+      });
+
+      marker.on('contextmenu', function(e) {
+        L.DomEvent.stopPropagation(e);
+        deleteWaypoint(idx);
+      });
     });
+
     document.getElementById('stat-wps').textContent = 'WPs: ' + waypoints.length;
     document.getElementById('stat-dist').textContent = 'Dist: ' + totalDist.toFixed(2) + ' NM';
     document.getElementById('stat-eta').textContent = 'ETA: ' + totalHours.toFixed(1) + ' h';
-    document.getElementById('stat-fuel').textContent = 'Fuel: ' + totalFuel.toFixed(1) + ' t';
-    document.getElementById('stat-ukc').textContent = 'Squat: ' + maxSquat.toFixed(2) + ' m';
-    if (updateSidebar) {
-      document.getElementById('wp-list').innerHTML = waypoints.map(function(w, i){
-        return '<div class="wp-card"><div class="wp-card-top"><b>' + (i+1) + '. ' + w.name + '</b><button onclick="deleteWaypoint(' + i + ')">&#10005;</button></div>' + w.lat.toFixed(4) + ', ' + w.lng.toFixed(4) + '</div>';
-      }).join('');
-    }
+    document.getElementById('stat-fuel').textContent = 'Fuel: ' + totalFuelTons.toFixed(1) + ' t';
+    document.getElementById('stat-ukc').textContent = 'Squat: ' + maxSquatMeters.toFixed(2) + ' m';
+
+    if (updateSidebar) renderSidebar();
   }
-  function dl(content, name, mime) { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([content], { type: mime })); a.download = name; a.click(); }
-  function exportRTZ() { const n = document.getElementById('route-name').value || 'Route'; dl('<?xml version="1.0" encoding="UTF-8"?>\n<route version="1.2"><routeInfo routeName="' + n + '"/><waypoints>\n' + waypoints.map(function(w,i){return '  <waypoint id="'+(i+1)+'" name="'+w.name+'"><position lat="'+w.lat.toFixed(6)+'" lon="'+w.lng.toFixed(6)+'"/></waypoint>';}).join('\n') + '\n</waypoints></route>', n + '.rtz', 'application/xml'); }
-  function exportGPX() { const n = document.getElementById('route-name').value || 'Route'; dl('<?xml version="1.0" encoding="UTF-8"?>\n<gpx version="1.1"><rte><name>' + n + '</name>\n' + waypoints.map(function(w){return '  <rtept lat="'+w.lat.toFixed(6)+'" lon="'+w.lng.toFixed(6)+'"><name>'+w.name+'</name></rtept>';}).join('\n') + '\n</rte></gpx>', n + '.gpx', 'application/gpx+xml'); }
-  function exportCSV() { const n = document.getElementById('route-name').value || 'Route'; dl(['Index,Name,Latitude,Longitude'].concat(waypoints.map(function(w,i){return (i+1)+',"'+w.name+'",'+w.lat.toFixed(6)+','+w.lng.toFixed(6);})).join('\n'), n + '.csv', 'text/csv'); }
-  function handleFileImport(ev) {
-    const f = ev.target.files[0]; if (!f) return;
-    const r = new FileReader();
-    r.onload = function(e){
-      const txt = e.target.result;
-      if (f.name.toLowerCase().endsWith('.csv')) {
-        const rows = txt.trim().split(/\r?\n/).filter(Boolean);
-        const header = rows[0].split(',').map(function(h){ return h.trim().toLowerCase().replace(/"/g, ''); });
-        const hasLatLonHeader = header.includes('lat') && (header.includes('lon') || header.includes('lng'));
-        const lonIdx = header.indexOf('lon') >= 0 ? header.indexOf('lon') : header.indexOf('lng');
-        waypoints = rows.slice(1).map(function(l,i){
-          const c = l.split(',').map(function(s){ return s.trim().replace(/"/g, ''); });
-          const lat = hasLatLonHeader ? parseFloat(c[header.indexOf('lat')]) : parseFloat(c[2]);
-          const lng = hasLatLonHeader ? parseFloat(c[lonIdx]) : parseFloat(c[3]);
-          const name = hasLatLonHeader ? ('WP' + String(i + 1).padStart(2, '0')) : (c[1] || ('WP' + (i + 1)));
-          return {id:String(i),name:name,lat:lat,lng:lng,legType:'RL',xtePort:0.5,xteStbd:0.5,speed:14};
-        }).filter(function(w){return !isNaN(w.lat)&&!isNaN(w.lng);});
+
+  function renderSidebar() {
+    const list = document.getElementById('wp-list');
+    const vesselSpeed = parseFloat(document.getElementById('vessel-speed').value) || 14;
+    list.innerHTML = '';
+
+    waypoints.forEach(function(wp, idx) {
+      const card = document.createElement('div');
+      card.className = 'wp-card';
+
+      let legHtml = '';
+      if (idx > 0) {
+        const leg = computeLegGeometry(waypoints[idx - 1], wp);
+        const legPlanSpeed = wp.speed || vesselSpeed;
+        const curCost = computeCurrentLegCost(waypoints[idx - 1], wp, legPlanSpeed);
+        const maxXte = Math.max(wp.xtePort || 0, wp.xteStbd || 0);
+        const xteClear = isXteClearOfLand(waypoints[idx - 1], wp, maxXte);
+        const warnTag = xteClear ? '' : '<span class="xte-warn">&#9888; XTE Hazard</span>';
+
+        legHtml =
+          '<div class="leg-info">' +
+            '<span>Leg ' + idx + ': <b>' + leg.distNM.toFixed(1) + ' NM</b> &bull; SOG <b>' + curCost.groundSpeed.toFixed(1) + 'kt</b> (' + curCost.timeHours.toFixed(1) + 'h)</span>' +
+            '<span class="leg-badge ' + wp.legType + '" onclick="toggleLegMode(' + idx + ')">' + (wp.legType === 'RL' ? 'Rhumb' : 'GC') + '</span>' +
+          '</div>' +
+          '<div style="display:flex; justify-content:space-between; align-items:center; gap:4px; margin-top:5px; font-size:11px; color:#94a3b8; flex-wrap:wrap;">' +
+            '<label>Spd(kn): <input type="number" step="0.5" min="1" max="45" value="' + legPlanSpeed.toFixed(1) + '" style="width:48px;" onchange="updateWpField(' + idx + ', \'speed\', parseFloat(this.value)||vesselSpeed)"></label>' +
+            '<label>XTE P: <input type="number" step="0.1" min="0" value="' + wp.xtePort + '" style="width:46px;" onchange="updateWpField(' + idx + ', \'xtePort\', parseFloat(this.value)||0)"></label>' +
+            '<label>XTE S: <input type="number" step="0.1" min="0" value="' + wp.xteStbd + '" style="width:46px;" onchange="updateWpField(' + idx + ', \'xteStbd\', parseFloat(this.value)||0)"></label>' +
+            warnTag +
+          '</div>';
+      }
+
+      card.innerHTML =
+        '<div class="wp-card-top">' +
+          '<input type="text" value="' + wp.name + '" onchange="updateWpField(' + idx + ', \'name\', this.value)" />' +
+          '<button onclick="deleteWaypoint(' + idx + ')" style="color:#fca5a5; padding:2px 6px;">&#10005;</button>' +
+        '</div>' +
+        '<div style="display:flex; gap:6px;">' +
+          '<input type="number" step="0.0001" value="' + wp.lat.toFixed(5) + '" style="width:50%;" onchange="updateWpField(' + idx + ', \'lat\', parseFloat(this.value))" />' +
+          '<input type="number" step="0.0001" value="' + wp.lng.toFixed(5) + '" style="width:50%;" onchange="updateWpField(' + idx + ', \'lng\', parseFloat(this.value))" />' +
+        '</div>' + legHtml;
+      list.appendChild(card);
+    });
+  }
+
+  function updateWpField(idx, field, val) {
+    if (typeof val === 'number' && isNaN(val)) return;
+    saveSnapshot();
+    waypoints[idx][field] = val;
+    renderAll();
+  }
+
+  function downloadFile(content, filename, mime) {
+    const blob = new Blob([content], { type: mime });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    a.click();
+    URL.revokeObjectURL(url);
+  }
+
+  function escXml(s) {
+    return String(s).replace(/[<>&'"]/g, function(c) {
+      return {'<':'&lt;','>':'&gt;','&':'&amp;',"'":'&apos;','"':'&quot;'}[c];
+    });
+  }
+
+  function exportRTZ() {
+    const rName = document.getElementById('route-name').value || 'Route';
+    const wpsXml = waypoints.map(function(wp, idx) {
+      const geoType = wp.legType === 'GC' ? 'Orthodrome' : 'Loxodrome';
+      const legTag = idx > 0
+        ? '\n      <leg portsideXTD="' + (wp.xtePort || 0) + '" starboardXTD="' + (wp.xteStbd || 0) + '" geometryType="' + geoType + '" />'
+        : '';
+      return '    <waypoint id="' + (idx + 1) + '" name="' + escXml(wp.name) + '">\n      <position lat="' + wp.lat.toFixed(6) + '" lon="' + wp.lng.toFixed(6) + '" />' + legTag + '\n    </waypoint>';
+    }).join('\n');
+
+    const rtz = '<?xml version="1.0" encoding="UTF-8"?>\n<route xmlns="http://www.cirm.org/RTZ/1/2" version="1.2">\n  <routeInfo routeName="' + escXml(rName) + '" />\n  <waypoints>\n' + wpsXml + '\n  </waypoints>\n</route>';
+    downloadFile(rtz, rName + '.rtz', 'application/xml');
+  }
+
+  function exportGPX() {
+    const rName = document.getElementById('route-name').value || 'Route';
+    const pts = waypoints.map(function(wp) {
+      return '    <rtept lat="' + wp.lat.toFixed(6) + '" lon="' + wp.lng.toFixed(6) + '"><name>' + escXml(wp.name) + '</name><desc>' + wp.legType + '</desc></rtept>';
+    }).join('\n');
+    const gpx = '<?xml version="1.0" encoding="UTF-8"?>\n<gpx version="1.1" creator="OpenSeaMap Editor" xmlns="http://www.topografix.com/GPX/1/1">\n  <rte><name>' + escXml(rName) + '</name>\n' + pts + '\n  </rte>\n</gpx>';
+    downloadFile(gpx, rName + '.gpx', 'application/gpx+xml');
+  }
+
+  function exportCSV() {
+    const rName = document.getElementById('route-name').value || 'Route';
+    const header = 'Index,Name,Latitude,Longitude,LegType,XTE_Port_NM,XTE_Stbd_NM';
+    const rows = waypoints.map(function(wp, idx) {
+      return (idx + 1) + ',"' + wp.name.replace(/"/g, '""') + '",' + wp.lat.toFixed(6) + ',' + wp.lng.toFixed(6) + ',' + wp.legType + ',' + wp.xtePort + ',' + wp.xteStbd;
+    });
+    downloadFile([header].concat(rows).join('\n'), rName + '.csv', 'text/csv');
+  }
+
+  function handleFileImport(event) {
+    const file = event.target.files[0];
+    if (!file) return;
+    const ext = file.name.split('.').pop().toLowerCase();
+    const reader = new FileReader();
+
+    reader.onload = function(e) {
+      const text = e.target.result;
+      saveSnapshot();
+
+      const defaultMode = document.getElementById('default-mode').value;
+      const defaultXte = parseFloat(document.getElementById('default-xte').value) || 0.5;
+
+      if (ext === 'csv') {
+        const rawLines = text.trim().split(/\r?\n/).filter(function(l) { return l.trim().length > 0; });
+        if (rawLines.length === 0) return;
+
+        const delim = rawLines[0].indexOf(';') !== -1 ? ';' : (rawLines[0].indexOf('\t') !== -1 ? '\t' : ',');
+        const firstCols = rawLines[0].split(delim).map(function(c) { return c.trim().replace(/^"|"$/g, '').toLowerCase(); });
+
+        const hasHeader = isNaN(parseFloat(firstCols[0])) && isNaN(parseFloat(firstCols[1]));
+        let latCol = -1, lonCol = -1, nameCol = -1, typeCol = -1, portCol = -1, stbdCol = -1;
+
+        if (hasHeader) {
+          firstCols.forEach(function(h, idx) {
+            if (h === 'lat' || h === 'latitude') latCol = idx;
+            else if (h === 'lon' || h === 'lng' || h === 'long' || h === 'longitude') lonCol = idx;
+            else if (h === 'name' || h === 'waypoint' || h === 'wp') nameCol = idx;
+            else if (h === 'legtype' || h === 'type' || h === 'mode') typeCol = idx;
+            else if (h.indexOf('port') !== -1) portCol = idx;
+            else if (h.indexOf('stbd') !== -1 || h.indexOf('starboard') !== -1) stbdCol = idx;
+          });
+        }
+
+        if (latCol === -1 || lonCol === -1) {
+          if (firstCols.length === 2) {
+            latCol = 0; lonCol = 1;
+          } else if (firstCols.length === 3) {
+            nameCol = 0; latCol = 1; lonCol = 2;
+          } else {
+            nameCol = 1; latCol = 2; lonCol = 3; typeCol = 4; portCol = 5; stbdCol = 6;
+          }
+        }
+
+        const dataLines = hasHeader ? rawLines.slice(1) : rawLines;
+        waypoints = dataLines.map(function(line, i) {
+          const cols = line.split(delim).map(function(c) { return c.trim().replace(/^"|"$/g, ''); });
+          const lat = parseFloat(cols[latCol]);
+          const lng = parseFloat(cols[lonCol]);
+          const rawName = nameCol !== -1 && cols[nameCol] ? cols[nameCol] : ('WP' + String(i + 1).padStart(3, '0'));
+          const rawType = typeCol !== -1 && cols[typeCol] ? cols[typeCol].toUpperCase() : defaultMode;
+          return {
+            id: String(Date.now()) + Math.random(),
+            name: rawName,
+            lat: lat,
+            lng: lng,
+            legType: rawType === 'GC' ? 'GC' : 'RL',
+            xtePort: portCol !== -1 && !isNaN(parseFloat(cols[portCol])) ? parseFloat(cols[portCol]) : defaultXte,
+            xteStbd: stbdCol !== -1 && !isNaN(parseFloat(cols[stbdCol])) ? parseFloat(cols[stbdCol]) : defaultXte
+          };
+        }).filter(function(w) { return !isNaN(w.lat) && !isNaN(w.lng); });
+
+        document.getElementById('route-name').value = file.name.replace(/\.[^/.]+$/, '');
       } else {
-        const xml = new DOMParser().parseFromString(txt, 'application/xml');
-        waypoints = Array.from(xml.querySelectorAll('waypoint, rtept')).map(function(el,i){const pos=el.querySelector('position'); return {id:String(i),name:el.getAttribute('name')||'WP'+(i+1),lat:parseFloat(pos?pos.getAttribute('lat'):el.getAttribute('lat')),lng:parseFloat(pos?pos.getAttribute('lon'):el.getAttribute('lon')),legType:'RL',xtePort:0.5,xteStbd:0.5,speed:14};}).filter(function(w){return !isNaN(w.lat)&&!isNaN(w.lng);});
+        const xml = new DOMParser().parseFromString(text, 'application/xml');
+        if (ext === 'rtz') {
+          const rInfo = xml.querySelector('routeInfo');
+          if (rInfo && rInfo.getAttribute('routeName')) {
+            document.getElementById('route-name').value = rInfo.getAttribute('routeName');
+          }
+          waypoints = Array.from(xml.querySelectorAll('waypoint')).map(function(node, i) {
+            const pos = node.querySelector('position');
+            const leg = node.querySelector('leg');
+            const geo = leg ? leg.getAttribute('geometryType') : 'Loxodrome';
+            return {
+              id: String(Date.now()) + Math.random(),
+              name: node.getAttribute('name') || ('WP' + String(i + 1).padStart(3, '0')),
+              lat: parseFloat(pos.getAttribute('lat')),
+              lng: parseFloat(pos.getAttribute('lon')),
+              legType: geo === 'Orthodrome' ? 'GC' : 'RL',
+              xtePort: leg ? (parseFloat(leg.getAttribute('portsideXTD')) || 0) : defaultXte,
+              xteStbd: leg ? (parseFloat(leg.getAttribute('starboardXTD')) || 0) : defaultXte
+            };
+          });
+        } else {
+          let nodes = Array.from(xml.querySelectorAll('rtept'));
+          if (!nodes.length) nodes = Array.from(xml.querySelectorAll('trkpt'));
+          if (!nodes.length) nodes = Array.from(xml.querySelectorAll('wpt'));
+          waypoints = nodes.map(function(node, i) {
+            const nameEl = node.querySelector('name');
+            const descEl = node.querySelector('desc');
+            return {
+              id: String(Date.now()) + Math.random(),
+              name: nameEl ? nameEl.textContent : ('WP' + String(i + 1).padStart(3, '0')),
+              lat: parseFloat(node.getAttribute('lat')),
+              lng: parseFloat(node.getAttribute('lon')),
+              legType: (descEl && descEl.textContent === 'GC') ? 'GC' : 'RL',
+              xtePort: defaultXte,
+              xteStbd: defaultXte
+            };
+          });
+        }
       }
+
       renderAll();
-      if (waypoints.length >= 2) {
-        map.fitBounds(L.latLngBounds(waypoints.map(function(w){ return [w.lat, w.lng]; })), { padding: [50, 50] });
+      if (waypoints.length > 0) {
+        map.fitBounds(L.latLngBounds(waypoints.map(function(w) { return [w.lat, w.lng]; })), { padding: [50, 50] });
       }
+      event.target.value = '';
     };
-    r.readAsText(f);
+    reader.readAsText(file);
   }
 </script>
 </body>
