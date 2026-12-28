@@ -385,7 +385,7 @@
       <input type="range" id="wx-scrub" min="0" max="1000" value="0" />
     </label>
     <h3>Route animations</h3>
-    <p class="wx-avi-note">Download AVI files for the selected route. Wave/swell uses height colors. Currents are shown en route. Both show ship heading and speed after weather.</p>
+    <p class="wx-avi-note">Download AVI files for the selected route. Wave/swell is a combined-wave chart with height colors, wind barbs, and pressure contours. Currents are shown en route. Both show ship heading and speed after weather.</p>
     <div class="wx-grid" style="margin-bottom:6px;">
       <button type="button" id="wx-btn-avi-waves">Wave/swell AVI</button>
       <button type="button" id="wx-btn-avi-currents">Currents AVI</button>
@@ -3323,6 +3323,8 @@
     let wxPlayTimer = null;
     let wxShipMarker = null;
     let wxHourlyCache = {};
+    let wxAviField = null;
+    let wxAviFrameCache = null;
 
     const CLASS_PRESET = {
       general: { loa: 180, lbp: 172, beam: 28, dwt: 35000, disp: 45000, draft: 11.5, cb: 0.72, vd: 14, mcr: 9480, sfoc: 175, eta: 0.68, refFoc14: 44 },
@@ -4270,7 +4272,632 @@
       ctx.fillText(kind === 'waves' ? 'Wave / swell height' : 'Current speed', 16, y - 6);
     }
 
-    function wxRenderAviFrame(ctx, kind, frame, frames, project, particles) {
+    function wxCombinedWaveColor(hs) {
+      if (hs == null || isNaN(hs)) return '#dbeafe';
+      if (hs < 1) return '#67e8f9';
+      if (hs < 2) return '#4ade80';
+      if (hs < 3) return '#38bdf8';
+      if (hs < 4) return '#2563eb';
+      if (hs < 5) return '#eab308';
+      if (hs < 6) return '#f97316';
+      if (hs < 8) return '#ef4444';
+      return '#7c3aed';
+    }
+
+    function wxHexRgb(hex) {
+      const h = hex.replace('#', '');
+      return [parseInt(h.slice(0, 2), 16), parseInt(h.slice(2, 4), 16), parseInt(h.slice(4, 6), 16)];
+    }
+
+    function wxWaveChartLayout(width, height) {
+      const ref = wxTimeline[0] ? wxTimeline[0].lng : (waypoints[0] ? waypoints[0].lng : 0);
+      const pts = wxTimeline.length ? wxTimeline : waypoints;
+      let minLat = 90, maxLat = -90, minLng = 180, maxLng = -180;
+      pts.forEach(function(p) {
+        const lng = wxUnwrapLng(p.lng, ref);
+        minLat = Math.min(minLat, p.lat);
+        maxLat = Math.max(maxLat, p.lat);
+        minLng = Math.min(minLng, lng);
+        maxLng = Math.max(maxLng, lng);
+      });
+      const latPad = Math.max(1.7, (maxLat - minLat) * 0.58);
+      const lngPad = Math.max(2.1, (maxLng - minLng) * 0.85);
+      minLat -= latPad; maxLat += latPad; minLng -= lngPad; maxLng += lngPad;
+      const mapLeft = 58;
+      const mapRight = width - 86;
+      const mapTop = 64;
+      const mapBottom = height - 168;
+      const midLat = (minLat + maxLat) / 2;
+      const xScale = Math.max(0.35, Math.cos(midLat * Math.PI / 180));
+      const geoW = Math.max(0.2, (maxLng - minLng) * xScale);
+      const geoH = Math.max(0.2, maxLat - minLat);
+      const boxW = mapRight - mapLeft;
+      const boxH = mapBottom - mapTop;
+      const scale = Math.min(boxW / geoW, boxH / geoH);
+      const usedW = geoW * scale;
+      const usedH = geoH * scale;
+      const left = mapLeft + (boxW - usedW) / 2;
+      const top = mapTop + (boxH - usedH) / 2;
+      const right = left + usedW;
+      const bottom = top + usedH;
+      function project(lat, lng) {
+        const x = left + (((wxUnwrapLng(lng, ref) - minLng) * xScale) / geoW) * usedW;
+        const y = top + ((maxLat - lat) / geoH) * usedH;
+        return { x: x, y: y };
+      }
+      function unproject(x, y) {
+        return {
+          lng: minLng + ((x - left) / usedW) * (maxLng - minLng),
+          lat: maxLat - ((y - top) / usedH) * (maxLat - minLat)
+        };
+      }
+      return {
+        project: project,
+        unproject: unproject,
+        left: left, right: right, top: top, bottom: bottom,
+        minLat: minLat, maxLat: maxLat, minLng: minLng, maxLng: maxLng, ref: ref
+      };
+    }
+
+    function wxHourlyBracket(ms, iso) {
+      if (!ms || !ms.length) return null;
+      const t = new Date(iso).getTime();
+      let i = 0;
+      while (i < ms.length - 1 && ms[i + 1] < t) i++;
+      const j = Math.min(ms.length - 1, i + 1);
+      const span = ms[j] - ms[i];
+      const u = span > 0 ? Math.max(0, Math.min(1, (t - ms[i]) / span)) : 0;
+      return { i: i, j: j, u: u };
+    }
+
+    function wxLerpHourlyValue(ms, values, iso) {
+      const br = wxHourlyBracket(ms, iso);
+      if (!br || !values) return null;
+      return wxLerp(wxNum(values[br.i]), wxNum(values[br.j]), br.u);
+    }
+
+    function wxLerpHourlyAngle(ms, values, iso) {
+      const br = wxHourlyBracket(ms, iso);
+      if (!br || !values) return null;
+      return wxLerpAngle(wxNum(values[br.i]), wxNum(values[br.j]), br.u);
+    }
+
+    async function wxLoadAviWaveField(layout) {
+      const key = [layout.minLat, layout.maxLat, layout.minLng, layout.maxLng].map(function(v) {
+        return v.toFixed(2);
+      }).join(',');
+      if (wxAviField && wxAviField.key === key) return wxAviField;
+      const rows = 12;
+      const cols = 14;
+      const coords = [];
+      for (let r = 0; r < rows; r++) {
+        const lat = layout.minLat + ((layout.maxLat - layout.minLat) * r) / (rows - 1);
+        for (let c = 0; c < cols; c++) {
+          const lng = layout.minLng + ((layout.maxLng - layout.minLng) * c) / (cols - 1);
+          coords.push({ r: r, c: c, lat: lat, lng: wxNormLng(lng) });
+        }
+      }
+      const cells = Array.from({ length: rows }, function() {
+        return Array.from({ length: cols }, function() { return null; });
+      });
+      const start = wxTimeline[0] ? new Date(wxTimeline[0].time) : new Date();
+      const end = wxTimeline.length ? new Date(wxTimeline[wxTimeline.length - 1].time) : start;
+      const spanDays = Math.max(2, Math.ceil((end.getTime() - start.getTime()) / 86400000) + 1);
+      const forecastDays = Math.min(8, spanDays);
+      const chunks = wxChunk(coords, 10);
+      for (let i = 0; i < chunks.length; i++) {
+        const ch = chunks[i];
+        wxStatus('Wave chart grid ' + (i + 1) + '/' + chunks.length);
+        const lats = ch.map(function(p) { return p.lat.toFixed(2); }).join(',');
+        const lngs = ch.map(function(p) { return p.lng.toFixed(2); }).join(',');
+        const marineUrl = WX_MARINE + '?latitude=' + lats + '&longitude=' + lngs +
+          '&hourly=wave_height,wave_direction,swell_wave_height,swell_wave_direction&forecast_days=' + forecastDays;
+        const windUrl = WX_FORECAST + '?latitude=' + lats + '&longitude=' + lngs +
+          '&hourly=wind_speed_10m,wind_direction_10m,pressure_msl&wind_speed_unit=kn&forecast_days=' + forecastDays;
+        const pair = await Promise.all([wxFetchJson(marineUrl), wxFetchJson(windUrl)]);
+        const marineItems = wxAsList(pair[0]);
+        const windItems = wxAsList(pair[1]);
+        ch.forEach(function(meta, idx) {
+          const mh = marineItems[idx] && marineItems[idx].hourly ? marineItems[idx].hourly : null;
+          const wh = windItems[idx] && windItems[idx].hourly ? windItems[idx].hourly : null;
+          cells[meta.r][meta.c] = {
+            lat: meta.lat,
+            lng: meta.lng,
+            marineTime: mh ? mh.time : null,
+            marineMs: mh && mh.time ? mh.time.map(function(t) { return new Date(t + 'Z').getTime(); }) : null,
+            hs: mh ? mh.wave_height : null,
+            waveDir: mh ? mh.wave_direction : null,
+            swellHs: mh ? mh.swell_wave_height : null,
+            swellDir: mh ? mh.swell_wave_direction : null,
+            windTime: wh ? wh.time : null,
+            windMs: wh && wh.time ? wh.time.map(function(t) { return new Date(t + 'Z').getTime(); }) : null,
+            windKt: wh ? wh.wind_speed_10m : null,
+            windDir: wh ? wh.wind_direction_10m : null,
+            pressure: wh ? wh.pressure_msl : null
+          };
+        });
+      }
+      wxAviField = {
+        key: key,
+        rows: rows,
+        cols: cols,
+        s: layout.minLat,
+        n: layout.maxLat,
+        w: layout.minLng,
+        e: layout.maxLng,
+        cells: cells
+      };
+      wxAviFrameCache = null;
+      return wxAviField;
+    }
+
+    function wxPrepareAviFrameCache(iso) {
+      const g = wxAviField;
+      if (!g) return null;
+      if (wxAviFrameCache && wxAviFrameCache.iso === iso && wxAviFrameCache.key === g.key) return wxAviFrameCache;
+      const cells = [];
+      for (let r = 0; r < g.rows; r++) {
+        const row = [];
+        for (let c = 0; c < g.cols; c++) {
+          const cell = g.cells[r][c];
+          row.push(cell ? {
+            hs: wxLerpHourlyValue(cell.marineMs, cell.hs, iso),
+            swellHs: wxLerpHourlyValue(cell.marineMs, cell.swellHs, iso),
+            swellDir: wxLerpHourlyAngle(cell.marineMs, cell.swellDir, iso),
+            windKt: wxLerpHourlyValue(cell.windMs, cell.windKt, iso),
+            windDir: wxLerpHourlyAngle(cell.windMs, cell.windDir, iso),
+            pressure: wxLerpHourlyValue(cell.windMs, cell.pressure, iso)
+          } : null);
+        }
+        cells.push(row);
+      }
+      wxAviFrameCache = { iso: iso, key: g.key, cells: cells };
+      return wxAviFrameCache;
+    }
+
+    function wxSampleAviWaveField(lat, lng, iso) {
+      const g = wxAviField;
+      if (!g) return null;
+      const cache = wxPrepareAviFrameCache(iso);
+      if (!cache) return null;
+      if (lat < g.s || lat > g.n) return null;
+      let nLng = lng;
+      while (nLng < g.w) nLng += 360;
+      while (nLng > g.e) nLng -= 360;
+      if (nLng < g.w || nLng > g.e) return null;
+      const fy = ((lat - g.s) / Math.max(1e-6, g.n - g.s)) * (g.rows - 1);
+      const fx = ((nLng - g.w) / Math.max(1e-6, g.e - g.w)) * (g.cols - 1);
+      const r0 = Math.max(0, Math.min(g.rows - 2, Math.floor(fy)));
+      const c0 = Math.max(0, Math.min(g.cols - 2, Math.floor(fx)));
+      const r1 = r0 + 1;
+      const c1 = c0 + 1;
+      const ty = fy - r0;
+      const tx = fx - c0;
+      const corners = [
+        { cell: cache.cells[r0][c0], w: (1 - tx) * (1 - ty) },
+        { cell: cache.cells[r0][c1], w: tx * (1 - ty) },
+        { cell: cache.cells[r1][c0], w: (1 - tx) * ty },
+        { cell: cache.cells[r1][c1], w: tx * ty }
+      ];
+      function blend(key, angular) {
+        let sum = 0, wsum = 0, angSin = 0, angCos = 0, angW = 0;
+        for (let k = 0; k < 4; k++) {
+          const item = corners[k];
+          if (!item.cell || item.w <= 0) continue;
+          const v = item.cell[key];
+          if (v == null || isNaN(v)) continue;
+          if (angular) {
+            const rad = v * Math.PI / 180;
+            angSin += Math.sin(rad) * item.w;
+            angCos += Math.cos(rad) * item.w;
+            angW += item.w;
+          } else {
+            sum += v * item.w;
+            wsum += item.w;
+          }
+        }
+        if (angular) return angW ? (Math.atan2(angSin, angCos) * 180 / Math.PI + 360) % 360 : null;
+        return wsum ? sum / wsum : null;
+      }
+      return {
+        hs: blend('hs', false),
+        swellHs: blend('swellHs', false),
+        swellDir: blend('swellDir', true),
+        windKt: blend('windKt', false),
+        windDir: blend('windDir', true),
+        pressure: blend('pressure', false)
+      };
+    }
+
+    function wxBuildWaveLandMask(layout) {
+      const x0 = Math.max(0, Math.floor(layout.left));
+      const y0 = Math.max(0, Math.floor(layout.top));
+      const w = Math.max(1, Math.ceil(layout.right) - x0);
+      const h = Math.max(1, Math.ceil(layout.bottom) - y0);
+      const canvas = document.createElement('canvas');
+      canvas.width = w;
+      canvas.height = h;
+      const g = canvas.getContext('2d');
+      g.fillStyle = '#000';
+      g.fillRect(0, 0, w, h);
+      g.fillStyle = '#fff';
+      allLandPolygons().forEach(function(feat) {
+        const rings = feat.geometry && feat.geometry.coordinates ? feat.geometry.coordinates : [];
+        rings.forEach(function(ring) {
+          if (!ring || ring.length < 3) return;
+          g.beginPath();
+          ring.forEach(function(pt, i) {
+            const xy = layout.project(pt[1], pt[0]);
+            const x = xy.x - x0;
+            const y = xy.y - y0;
+            if (i === 0) g.moveTo(x, y); else g.lineTo(x, y);
+          });
+          g.closePath();
+          g.fill();
+        });
+      });
+      const img = g.getImageData(0, 0, w, h).data;
+      const mask = new Uint8Array(w * h);
+      for (let i = 0; i < mask.length; i++) mask[i] = img[i * 4] > 127 ? 1 : 0;
+      return { x0: x0, y0: y0, w: w, h: h, mask: mask };
+    }
+
+    function wxPaintWaveField(ctx, layout, iso, landMask) {
+      const img = ctx.createImageData(landMask.w, landMask.h);
+      const data = img.data;
+      for (let y = 0; y < landMask.h; y++) {
+        for (let x = 0; x < landMask.w; x++) {
+          const i = (y * landMask.w + x) * 4;
+          const land = landMask.mask[y * landMask.w + x];
+          let rgb;
+          if (land) {
+            rgb = [239, 230, 201];
+          } else {
+            const ll = layout.unproject(landMask.x0 + x + 0.5, landMask.y0 + y + 0.5);
+            const sample = wxSampleAviWaveField(ll.lat, wxNormLng(ll.lng), iso);
+            rgb = wxHexRgb(wxCombinedWaveColor(sample ? sample.hs : null));
+          }
+          data[i] = rgb[0];
+          data[i + 1] = rgb[1];
+          data[i + 2] = rgb[2];
+          data[i + 3] = 255;
+        }
+      }
+      ctx.putImageData(img, landMask.x0, landMask.y0);
+    }
+
+    function wxDrawWaveLandOutline(ctx, layout) {
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(layout.left, layout.top, layout.right - layout.left, layout.bottom - layout.top);
+      ctx.clip();
+      allLandPolygons().forEach(function(feat) {
+        const rings = feat.geometry && feat.geometry.coordinates ? feat.geometry.coordinates : [];
+        rings.forEach(function(ring) {
+          if (!ring || ring.length < 2) return;
+          ctx.beginPath();
+          ring.forEach(function(pt, i) {
+            const xy = layout.project(pt[1], pt[0]);
+            if (i === 0) ctx.moveTo(xy.x, xy.y); else ctx.lineTo(xy.x, xy.y);
+          });
+          ctx.closePath();
+          ctx.strokeStyle = '#334155';
+          ctx.lineWidth = 1.1;
+          ctx.stroke();
+        });
+      });
+      ctx.restore();
+    }
+
+    function wxDrawWaveGraticule(ctx, layout) {
+      const latStep = (layout.maxLat - layout.minLat) > 10 ? 2 : 1;
+      const lngStep = (layout.maxLng - layout.minLng) > 10 ? 2 : 1;
+      ctx.save();
+      ctx.strokeStyle = 'rgba(51, 65, 85, 0.28)';
+      ctx.lineWidth = 1;
+      ctx.fillStyle = '#334155';
+      ctx.font = '11px system-ui, sans-serif';
+      const lat0 = Math.ceil(layout.minLat / latStep) * latStep;
+      for (let lat = lat0; lat <= layout.maxLat + 1e-6; lat += latStep) {
+        const a = layout.project(lat, layout.minLng);
+        const b = layout.project(lat, layout.maxLng);
+        ctx.beginPath();
+        ctx.moveTo(a.x, a.y);
+        ctx.lineTo(b.x, b.y);
+        ctx.stroke();
+        ctx.fillText(lat.toFixed(1) + '°', 8, a.y + 4);
+      }
+      const lng0 = Math.ceil(layout.minLng / lngStep) * lngStep;
+      for (let lng = lng0; lng <= layout.maxLng + 1e-6; lng += lngStep) {
+        const a = layout.project(layout.minLat, lng);
+        const b = layout.project(layout.maxLat, lng);
+        ctx.beginPath();
+        ctx.moveTo(a.x, a.y);
+        ctx.lineTo(b.x, b.y);
+        ctx.stroke();
+        ctx.fillText(lng.toFixed(1) + '°', a.x - 14, layout.bottom + 16);
+      }
+      ctx.strokeStyle = '#0f172a';
+      ctx.lineWidth = 1.4;
+      ctx.strokeRect(layout.left, layout.top, layout.right - layout.left, layout.bottom - layout.top);
+      ctx.restore();
+    }
+
+    function wxDrawWindBarb(ctx, x, y, kt, dirFrom) {
+      if (kt == null || dirFrom == null) return;
+      const rad = dirFrom * Math.PI / 180;
+      const ux = Math.sin(rad);
+      const uy = -Math.cos(rad);
+      const px = -uy;
+      const py = ux;
+      const len = 20;
+      ctx.save();
+      ctx.strokeStyle = '#111827';
+      ctx.fillStyle = '#111827';
+      ctx.lineWidth = 1.15;
+      ctx.beginPath();
+      ctx.arc(x, y, 1.5, 0, Math.PI * 2);
+      ctx.fill();
+      const x2 = x + ux * len;
+      const y2 = y + uy * len;
+      ctx.beginPath();
+      ctx.moveTo(x, y);
+      ctx.lineTo(x2, y2);
+      ctx.stroke();
+      let remain = Math.round(Math.max(0, kt) / 5) * 5;
+      let dist = 3;
+      while (remain >= 50) {
+        const bx = x2 - ux * dist;
+        const by = y2 - uy * dist;
+        ctx.beginPath();
+        ctx.moveTo(bx, by);
+        ctx.lineTo(bx - ux * 5 + px * 8, by - uy * 5 + py * 8);
+        ctx.lineTo(bx - ux * 9, by - uy * 9);
+        ctx.closePath();
+        ctx.fill();
+        remain -= 50;
+        dist += 6;
+      }
+      while (remain >= 10) {
+        const bx = x2 - ux * dist;
+        const by = y2 - uy * dist;
+        ctx.beginPath();
+        ctx.moveTo(bx, by);
+        ctx.lineTo(bx + px * 8, by + py * 8);
+        ctx.stroke();
+        remain -= 10;
+        dist += 3.1;
+      }
+      if (remain >= 5) {
+        const bx = x2 - ux * dist;
+        const by = y2 - uy * dist;
+        ctx.beginPath();
+        ctx.moveTo(bx, by);
+        ctx.lineTo(bx + px * 4.5, by + py * 4.5);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+
+    function wxDrawWaveWindBarbs(ctx, layout, iso) {
+      if (!wxAviField) return;
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(layout.left, layout.top, layout.right - layout.left, layout.bottom - layout.top);
+      ctx.clip();
+      for (let r = 0; r < wxAviField.rows; r += 1) {
+        for (let c = 0; c < wxAviField.cols; c += 1) {
+          if ((r + c) % 2) continue;
+          const cell = wxAviField.cells[r][c];
+          if (!cell) continue;
+          const windKt = wxLerpHourlyValue(cell.windMs, cell.windKt, iso);
+          const windDir = wxLerpHourlyAngle(cell.windMs, cell.windDir, iso);
+          const xy = layout.project(cell.lat, cell.lng);
+          wxDrawWindBarb(ctx, xy.x, xy.y, windKt, windDir);
+        }
+      }
+      ctx.restore();
+    }
+
+    function wxDrawPressureContours(ctx, layout, iso) {
+      const nx = 72;
+      const ny = 64;
+      const grid = [];
+      let pmin = Infinity, pmax = -Infinity;
+      for (let j = 0; j < ny; j++) {
+        const row = [];
+        const y = layout.top + ((layout.bottom - layout.top) * j) / (ny - 1);
+        for (let i = 0; i < nx; i++) {
+          const x = layout.left + ((layout.right - layout.left) * i) / (nx - 1);
+          const ll = layout.unproject(x, y);
+          const sample = wxSampleAviWaveField(ll.lat, wxNormLng(ll.lng), iso);
+          const p = sample && sample.pressure != null ? sample.pressure : null;
+          row.push(p);
+          if (p != null) {
+            pmin = Math.min(pmin, p);
+            pmax = Math.max(pmax, p);
+          }
+        }
+        grid.push(row);
+      }
+      if (!isFinite(pmin) || !isFinite(pmax)) return;
+      const levels = [];
+      const start = Math.ceil(pmin);
+      for (let lv = start; lv <= Math.floor(pmax); lv += 1) levels.push(lv);
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(layout.left, layout.top, layout.right - layout.left, layout.bottom - layout.top);
+      ctx.clip();
+      ctx.strokeStyle = '#111827';
+      ctx.fillStyle = '#111827';
+      ctx.lineWidth = 1.15;
+      ctx.font = '700 11px system-ui, sans-serif';
+      function interp(a, b, level) {
+        if (a == null || b == null || a === b) return 0.5;
+        return (level - a) / (b - a);
+      }
+      levels.forEach(function(level, li) {
+        let labeled = 0;
+        for (let j = 0; j < ny - 1; j++) {
+          for (let i = 0; i < nx - 1; i++) {
+            const v00 = grid[j][i];
+            const v10 = grid[j][i + 1];
+            const v01 = grid[j + 1][i];
+            const v11 = grid[j + 1][i + 1];
+            if (v00 == null || v10 == null || v01 == null || v11 == null) continue;
+            const x0 = layout.left + ((layout.right - layout.left) * i) / (nx - 1);
+            const x1 = layout.left + ((layout.right - layout.left) * (i + 1)) / (nx - 1);
+            const y0 = layout.top + ((layout.bottom - layout.top) * j) / (ny - 1);
+            const y1 = layout.top + ((layout.bottom - layout.top) * (j + 1)) / (ny - 1);
+            const pts = [];
+            if ((v00 - level) * (v10 - level) <= 0 && v00 !== v10) pts.push({ x: x0 + (x1 - x0) * interp(v00, v10, level), y: y0 });
+            if ((v10 - level) * (v11 - level) <= 0 && v10 !== v11) pts.push({ x: x1, y: y0 + (y1 - y0) * interp(v10, v11, level) });
+            if ((v01 - level) * (v11 - level) <= 0 && v01 !== v11) pts.push({ x: x0 + (x1 - x0) * interp(v01, v11, level), y: y1 });
+            if ((v00 - level) * (v01 - level) <= 0 && v00 !== v01) pts.push({ x: x0, y: y0 + (y1 - y0) * interp(v00, v01, level) });
+            if (pts.length >= 2) {
+              ctx.beginPath();
+              ctx.moveTo(pts[0].x, pts[0].y);
+              ctx.lineTo(pts[1].x, pts[1].y);
+              if (pts.length >= 4) {
+                ctx.moveTo(pts[2].x, pts[2].y);
+                ctx.lineTo(pts[3].x, pts[3].y);
+              }
+              ctx.stroke();
+              if (labeled < 3 && li % 2 === 0 && i % 14 === 6 && j % 12 === 5) {
+                ctx.fillText(String(level), pts[0].x + 3, pts[0].y - 3);
+                labeled++;
+              }
+            }
+          }
+        }
+      });
+      ctx.restore();
+    }
+
+    function wxDrawWaveColorbar(ctx, width, height) {
+      const x = width - 62;
+      const y = 92;
+      const h = height - 250;
+      const bands = [
+        { c: '#7c3aed', t: '8' },
+        { c: '#ef4444', t: '6' },
+        { c: '#f97316', t: '5' },
+        { c: '#eab308', t: '4' },
+        { c: '#2563eb', t: '3' },
+        { c: '#38bdf8', t: '2' },
+        { c: '#4ade80', t: '1' },
+        { c: '#67e8f9', t: '' }
+      ];
+      const bh = h / bands.length;
+      bands.forEach(function(b, i) {
+        ctx.fillStyle = b.c;
+        ctx.fillRect(x, y + i * bh, 16, bh + 0.4);
+        if (b.t) {
+          ctx.fillStyle = '#0f172a';
+          ctx.font = '11px system-ui, sans-serif';
+          ctx.fillText(b.t, x + 20, y + i * bh + 4);
+        }
+      });
+      ctx.strokeStyle = '#0f172a';
+      ctx.strokeRect(x, y, 16, h);
+      ctx.beginPath();
+      ctx.moveTo(x, y);
+      ctx.lineTo(x + 8, y - 10);
+      ctx.lineTo(x + 16, y);
+      ctx.closePath();
+      ctx.fillStyle = '#4c1d95';
+      ctx.fill();
+      ctx.fillStyle = '#0f172a';
+      ctx.font = '10px system-ui, sans-serif';
+      ctx.save();
+      ctx.translate(width - 16, y + h / 2);
+      ctx.rotate(-Math.PI / 2);
+      ctx.fillText('Hs m', 0, 0);
+      ctx.restore();
+    }
+
+    function wxDrawWaveHud(ctx, st, width, height) {
+      const x = 16;
+      const y = height - 124;
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.92)';
+      ctx.fillRect(x, y, 292, 112);
+      ctx.strokeStyle = '#334155';
+      ctx.strokeRect(x, y, 292, 112);
+      ctx.fillStyle = '#0f172a';
+      ctx.font = '700 13px system-ui, sans-serif';
+      ctx.fillText('Ship after weather', x + 10, y + 20);
+      ctx.font = '12px system-ui, sans-serif';
+      ctx.fillText('Heading ' + Math.round(st.heading) + '°', x + 10, y + 40);
+      ctx.fillText('STW ' + st.stw.toFixed(1) + ' kn    SOG ' + st.sog.toFixed(1) + ' kn', x + 10, y + 58);
+      ctx.fillText('Hs ' + (st.hs != null ? st.hs.toFixed(1) : '—') + ' m    Swell ' +
+        (st.swellHs != null ? st.swellHs.toFixed(1) : '—') + ' m', x + 10, y + 76);
+      ctx.fillText(wxFmt(st.time), x + 10, y + 96);
+    }
+
+    function wxRenderWaveChartFrame(ctx, frame, frames, layout, landMask) {
+      const w = ctx.canvas.width;
+      const h = ctx.canvas.height;
+      const st = wxInterpTimeline(frames <= 1 ? 0 : frame / (frames - 1));
+      ctx.fillStyle = '#f8fafc';
+      ctx.fillRect(0, 0, w, h);
+      ctx.fillStyle = '#0f172a';
+      ctx.font = '700 16px system-ui, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText(wxFmt(st.time).replace('Z', ' UTC'), w / 2, 24);
+      ctx.font = '700 13px system-ui, sans-serif';
+      ctx.fillText('Combined Wave [mHs] - Wind Barbs - Pressure contours', w / 2, 44);
+      ctx.textAlign = 'left';
+
+      wxPaintWaveField(ctx, layout, st.time, landMask);
+      wxDrawWaveLandOutline(ctx, layout);
+      wxDrawPressureContours(ctx, layout, st.time);
+      wxDrawWaveWindBarbs(ctx, layout, st.time);
+      wxDrawWaveGraticule(ctx, layout);
+
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(layout.left, layout.top, layout.right - layout.left, layout.bottom - layout.top);
+      ctx.clip();
+      ctx.beginPath();
+      wxTimeline.forEach(function(p, i) {
+        const xy = layout.project(p.lat, p.lng);
+        if (i === 0) ctx.moveTo(xy.x, xy.y); else ctx.lineTo(xy.x, xy.y);
+      });
+      ctx.setLineDash([7, 5]);
+      ctx.strokeStyle = '#f97316';
+      ctx.lineWidth = 2.4;
+      ctx.stroke();
+      ctx.setLineDash([]);
+      const ship = layout.project(st.lat, st.lng);
+      ctx.save();
+      ctx.translate(ship.x, ship.y);
+      ctx.rotate(st.heading * Math.PI / 180);
+      ctx.beginPath();
+      ctx.moveTo(0, -11);
+      ctx.lineTo(7, 9);
+      ctx.lineTo(0, 4);
+      ctx.lineTo(-7, 9);
+      ctx.closePath();
+      ctx.fillStyle = '#f97316';
+      ctx.strokeStyle = '#7c2d12';
+      ctx.lineWidth = 1.2;
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
+      ctx.fillStyle = '#7c2d12';
+      ctx.font = '700 12px system-ui, sans-serif';
+      ctx.fillText(Math.round(st.heading) + '°  ' + st.sog.toFixed(1) + ' kn', ship.x + 12, ship.y - 10);
+      ctx.restore();
+
+      wxDrawWaveColorbar(ctx, w, h);
+      wxDrawWaveHud(ctx, st, w, h);
+    }
+
+    function wxRenderAviFrame(ctx, kind, frame, frames, project, particles, layout, landMask) {
+      if (kind === 'waves' && layout && landMask) {
+        wxRenderWaveChartFrame(ctx, frame, frames, layout, landMask);
+        return;
+      }
       const w = ctx.canvas.width;
       const h = ctx.canvas.height;
       const st = wxInterpTimeline(frames <= 1 ? 0 : frame / (frames - 1));
@@ -4466,34 +5093,43 @@
 
     async function wxRenderRouteAvi(kind) {
       await wxEnsureTwinForAnim();
+      const waves = kind === 'waves';
       const width = 960;
-      const height = 540;
-      const fps = 8;
-      const framesN = 64;
+      const height = waves ? 720 : 540;
+      const fps = waves ? 6 : 8;
+      const framesN = waves ? 48 : 64;
       const canvas = document.createElement('canvas');
       canvas.width = width;
       canvas.height = height;
       const ctx = canvas.getContext('2d');
       const project = wxAviProjector(width, height, 48);
+      const layout = waves ? wxWaveChartLayout(width, height) : null;
+      let landMask = null;
+      if (waves) {
+        wxStatus('Loading combined-wave chart for the selected route…');
+        await wxLoadAviWaveField(layout);
+        wxStatus('Drawing coastlines…');
+        landMask = wxBuildWaveLandMask(layout);
+      }
       const particles = [];
-      for (let i = 0; i < 70; i++) {
-        const u = Math.random();
-        const spawn = wxInterpTimeline(u);
-        particles.push({
-          u: u,
-          lat: spawn.lat + (Math.random() - 0.5) * 0.18,
-          lng: spawn.lng + (Math.random() - 0.5) * 0.18,
-          life: 12 + Math.random() * 20
-        });
+      if (!waves) {
+        for (let i = 0; i < 70; i++) {
+          const u = Math.random();
+          const spawn = wxInterpTimeline(u);
+          particles.push({
+            u: u,
+            lat: spawn.lat + (Math.random() - 0.5) * 0.18,
+            lng: spawn.lng + (Math.random() - 0.5) * 0.18,
+            life: 12 + Math.random() * 20
+          });
+        }
       }
       const jpegs = [];
       for (let i = 0; i < framesN; i++) {
-        wxRenderAviFrame(ctx, kind, i, framesN, project, particles);
+        wxRenderAviFrame(ctx, kind, i, framesN, project, particles, layout, landMask);
         jpegs.push(wxJpegFromCanvas(canvas));
-        if (i % 8 === 0) {
-          wxStatus('Rendering ' + (kind === 'waves' ? 'wave/swell' : 'currents') + ' AVI ' + (i + 1) + '/' + framesN);
-          await new Promise(function(resolve) { setTimeout(resolve, 0); });
-        }
+        wxStatus('Rendering ' + (waves ? 'wave/swell' : 'currents') + ' AVI ' + (i + 1) + '/' + framesN);
+        await new Promise(function(resolve) { setTimeout(resolve, 0); });
       }
       return wxEncodeMjpegAvi(jpegs, width, height, fps);
     }
