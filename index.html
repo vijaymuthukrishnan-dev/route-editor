@@ -62,6 +62,52 @@
       background: linear-gradient(90deg, #0284c7, #10b981, #facc15, #f97316, #ef4444);
     }
     .legend-labels { display: flex; justify-content: space-between; font-size: 10px; color: #94a3b8; margin-top: 2px; }
+    /* Weather overlays + ship digital twin (additive) */
+    #wx-legend {
+      position: absolute; bottom: 26px; left: 12px; z-index: 1000;
+      background: rgba(15, 23, 42, 0.92); border: 1px solid #334155; border-radius: 6px;
+      padding: 8px 10px; font-size: 11px; color: #e2e8f0; display: none; min-width: 168px;
+    }
+    #wx-legend .wx-leg-title { font-weight: 700; color: #38bdf8; margin-bottom: 4px; }
+    #wx-legend .wx-leg-row { margin-top: 5px; }
+    .wx-hs-bar, .wx-wind-bar {
+      width: 150px; height: 8px; border-radius: 4px; margin-top: 3px;
+    }
+    .wx-hs-bar { background: linear-gradient(90deg, #22c55e, #eab308, #f97316, #ef4444, #7f1d1d); }
+    .wx-wind-bar { background: linear-gradient(90deg, #38bdf8, #818cf8, #c084fc, #f472b6); }
+    #wx-twin-panel {
+      position: absolute; top: 12px; right: 12px; z-index: 1100; width: 292px;
+      max-height: calc(100vh - 48px); overflow-y: auto;
+      background: rgba(15, 23, 42, 0.94); border: 1px solid #334155; border-radius: 8px;
+      padding: 10px 12px; font-size: 11px; color: #e2e8f0;
+      box-shadow: 0 8px 24px rgba(0,0,0,0.35);
+    }
+    #wx-twin-panel h2 { font-size: 13px; color: #38bdf8; margin-bottom: 6px; }
+    #wx-twin-panel label { display: flex; flex-direction: column; gap: 2px; color: #cbd5e1; margin-bottom: 6px; }
+    #wx-twin-panel .wx-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+    #wx-twin-panel input, #wx-twin-panel select, #wx-twin-panel button {
+      background: #334155; color: #f8fafc; border: 1px solid #475569; border-radius: 4px; padding: 4px 6px; font-size: 11px;
+    }
+    #wx-twin-panel button { cursor: pointer; }
+    #wx-twin-panel button.wx-go { background: #059669; border-color: #047857; font-weight: 700; }
+    #wx-twin-status { color: #a7f3d0; min-height: 16px; margin: 4px 0 6px; line-height: 1.35; }
+    #wx-hud { display: grid; grid-template-columns: 1fr 1fr; gap: 3px 8px; margin: 6px 0; color: #f8fafc; }
+    #wx-hud b { color: #94a3b8; font-weight: 600; }
+    #wx-report-wrap { max-height: 180px; overflow: auto; border: 1px solid #334155; border-radius: 4px; }
+    #wx-report { width: 100%; border-collapse: collapse; font-size: 10px; }
+    #wx-report th, #wx-report td { border-bottom: 1px solid #1e293b; padding: 3px 4px; text-align: right; }
+    #wx-report th { color: #94a3b8; position: sticky; top: 0; background: #0f172a; }
+    #wx-report td:first-child, #wx-report th:first-child { text-align: left; }
+    .wx-ship-icon { background: transparent; border: none; }
+    .wx-ship-tri {
+      width: 0; height: 0; border-left: 7px solid transparent; border-right: 7px solid transparent;
+      border-bottom: 16px solid #fbbf24; filter: drop-shadow(0 0 3px #000);
+      transform-origin: 50% 70%;
+    }
+    .wx-route-wx-label {
+      background: rgba(15,23,42,0.88); border: 1px solid #475569; color: #e2e8f0;
+      padding: 2px 5px; border-radius: 4px; font-size: 10px; white-space: nowrap;
+    }
   </style>
 </head>
 <body>
@@ -198,6 +244,87 @@
     <div id="current-status"><b>Ocean Surface Currents (kt)</b></div>
     <div class="legend-bar"></div>
     <div class="legend-labels"><span>0.0</span><span>0.5</span><span>1.0</span><span>1.8</span><span>2.5+</span></div>
+  </div>
+  <div id="wx-legend">
+    <div class="wx-leg-title">Weather overlays</div>
+    <div id="wx-legend-status">Idle</div>
+    <div class="wx-leg-row">Wave Hs (m)
+      <div class="wx-hs-bar"></div>
+      <div class="legend-labels"><span>0</span><span>1.5</span><span>3</span><span>4.5</span><span>6+</span></div>
+    </div>
+    <div class="wx-leg-row">Wind (kn)
+      <div class="wx-wind-bar"></div>
+      <div class="legend-labels"><span>0</span><span>10</span><span>20</span><span>30</span><span>40+</span></div>
+    </div>
+    <div class="wx-leg-row" style="color:#94a3b8">Swell ticks point toward swell travel. Wind glyphs point downwind.</div>
+  </div>
+  <div id="wx-twin-panel">
+    <h2>Ship digital twin</h2>
+    <div id="wx-twin-status">Select ports or draw a route, then run the twin.</div>
+    <label>Departure UTC
+      <input type="datetime-local" id="wx-depart" />
+    </label>
+    <div class="wx-grid">
+      <label>Vessel class
+        <select id="wx-class">
+          <option value="general">General cargo</option>
+          <option value="bulk">Bulk carrier</option>
+          <option value="tanker">Tanker</option>
+          <option value="container">Container</option>
+        </select>
+      </label>
+      <label>Service STW (kn)
+        <input type="number" id="wx-stw" value="14" min="1" max="30" step="0.5" />
+      </label>
+      <label>LOA (m)
+        <input type="number" id="wx-loa" value="180" min="40" max="420" step="1" />
+      </label>
+      <label>Beam (m)
+        <input type="number" id="wx-beam" value="28" min="8" max="70" step="0.5" />
+      </label>
+      <label>DWT (t)
+        <input type="number" id="wx-dwt" value="35000" min="2000" max="400000" step="500" />
+      </label>
+      <label>Report step (h)
+        <input type="number" id="wx-step" value="3" min="1" max="12" step="1" />
+      </label>
+    </div>
+    <div class="wx-grid" style="margin-bottom:6px;">
+      <button class="wx-go" type="button" id="wx-btn-run">Build twin voyage</button>
+      <button type="button" id="wx-btn-play">Play</button>
+      <button type="button" id="wx-btn-pause">Pause</button>
+      <label>Playback
+        <select id="wx-play-speed">
+          <option value="20">20x</option>
+          <option value="60" selected>60x</option>
+          <option value="180">180x</option>
+          <option value="600">600x</option>
+        </select>
+      </label>
+    </div>
+    <label>Timeline
+      <input type="range" id="wx-scrub" min="0" max="1000" value="0" />
+    </label>
+    <div id="wx-hud">
+      <div><b>Time</b> <span id="wx-h-time">—</span></div>
+      <div><b>ETA</b> <span id="wx-h-eta">—</span></div>
+      <div><b>Lat</b> <span id="wx-h-lat">—</span></div>
+      <div><b>Lon</b> <span id="wx-h-lon">—</span></div>
+      <div><b>STW</b> <span id="wx-h-stw">—</span></div>
+      <div><b>SOG</b> <span id="wx-h-sog">—</span></div>
+      <div><b>Hdg</b> <span id="wx-h-hdg">—</span></div>
+      <div><b>Fuel</b> <span id="wx-h-fuel">—</span></div>
+      <div><b>Wind</b> <span id="wx-h-wind">—</span></div>
+      <div><b>Hs</b> <span id="wx-h-hs">—</span></div>
+      <div><b>Swell</b> <span id="wx-h-swell">—</span></div>
+      <div><b>Current</b> <span id="wx-h-cur">—</span></div>
+    </div>
+    <div id="wx-report-wrap">
+      <table id="wx-report">
+        <thead><tr><th>UTC</th><th>Hs</th><th>Swell</th><th>Wind</th><th>Cur</th><th>SOG</th></tr></thead>
+        <tbody id="wx-report-body"><tr><td colspan="6">No reports yet</td></tr></tbody>
+      </table>
+    </div>
   </div>
 </div>
 
@@ -3087,6 +3214,625 @@
     };
     reader.readAsText(file);
   }
+
+  // ============================================================
+  // Weather overlays + ship digital twin (additive; does not
+  // alter existing routing, current particles, or stats).
+  // ============================================================
+  (function wxTwinInit() {
+    const WX_MARINE = 'https://marine-api.open-meteo.com/v1/marine';
+    const WX_FORECAST = 'https://api.open-meteo.com/v1/forecast';
+    const wxWaveLayer = L.layerGroup();
+    const wxSwellLayer = L.layerGroup();
+    const wxWindLayer = L.layerGroup();
+    const wxRouteLayer = L.layerGroup();
+    const wxShipLayer = L.layerGroup().addTo(map);
+
+    let wxGrid = null;
+    let wxFetchTimer = null;
+    let wxGridBusy = false;
+    let wxRouteWx = [];
+    let wxTimeline = [];
+    let wxPlayIdx = 0;
+    let wxPlaying = false;
+    let wxPlayTimer = null;
+    let wxShipMarker = null;
+    let wxHourlyCache = {};
+
+    const CLASS_PRESET = {
+      general: { loa: 180, beam: 28, dwt: 35000 },
+      bulk: { loa: 225, beam: 32, dwt: 75000 },
+      tanker: { loa: 250, beam: 44, dwt: 110000 },
+      container: { loa: 300, beam: 40, dwt: 80000 }
+    };
+
+    function wxStatus(msg) {
+      const a = document.getElementById('wx-twin-status');
+      const b = document.getElementById('wx-legend-status');
+      if (a) a.textContent = msg;
+      if (b) b.textContent = msg;
+    }
+
+    function wxNum(v) {
+      return (v === null || v === undefined || v === '') ? null : Number(v);
+    }
+
+    function wxNormLng(lng) {
+      return ((((lng + 180) % 360) + 360) % 360) - 180;
+    }
+
+    function wxHaversineNm(lat1, lng1, lat2, lng2) {
+      const r = Math.PI / 180;
+      const a = Math.sin((lat2 - lat1) * r / 2) ** 2 +
+        Math.cos(lat1 * r) * Math.cos(lat2 * r) * Math.sin((lng2 - lng1) * r / 2) ** 2;
+      return 3440.065 * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+    }
+
+    function wxBearing(lat1, lng1, lat2, lng2) {
+      const r = Math.PI / 180;
+      const y = Math.sin((lng2 - lng1) * r) * Math.cos(lat2 * r);
+      const x = Math.cos(lat1 * r) * Math.sin(lat2 * r) -
+        Math.sin(lat1 * r) * Math.cos(lat2 * r) * Math.cos((lng2 - lng1) * r);
+      return (Math.atan2(y, x) * 180 / Math.PI + 360) % 360;
+    }
+
+    function wxHsColor(hs) {
+      if (hs == null) return '#64748b';
+      if (hs < 1) return '#22c55e';
+      if (hs < 2) return '#84cc16';
+      if (hs < 3) return '#eab308';
+      if (hs < 4.5) return '#f97316';
+      if (hs < 6) return '#ef4444';
+      return '#7f1d1d';
+    }
+
+    function wxWindColor(kt) {
+      if (kt == null) return '#64748b';
+      if (kt < 10) return '#38bdf8';
+      if (kt < 20) return '#818cf8';
+      if (kt < 30) return '#c084fc';
+      return '#f472b6';
+    }
+
+    function wxDest(lat, lng, distNm, brgDeg) {
+      const p = turf.destination(turf.point([lng, lat]), distNm, brgDeg, { units: 'nauticalmiles' });
+      return { lat: p.geometry.coordinates[1], lng: p.geometry.coordinates[0] };
+    }
+
+    async function wxFetchJson(url) {
+      const res = await fetch(url);
+      if (!res.ok) throw new Error('HTTP ' + res.status);
+      return res.json();
+    }
+
+    function wxAsList(data) {
+      return Array.isArray(data) ? data : [data];
+    }
+
+    function wxChunk(arr, n) {
+      const out = [];
+      for (let i = 0; i < arr.length; i += n) out.push(arr.slice(i, i + n));
+      return out;
+    }
+
+    function wxOverlaysActive() {
+      return map.hasLayer(wxWaveLayer) || map.hasLayer(wxSwellLayer) ||
+        map.hasLayer(wxWindLayer) || map.hasLayer(wxRouteLayer);
+    }
+
+    async function wxBuildGrid() {
+      if (wxGridBusy) return;
+      wxGridBusy = true;
+      wxStatus('Loading wave / swell / wind / current grid…');
+      const bounds = map.getBounds();
+      const s = Math.max(-75, bounds.getSouth());
+      const n = Math.min(75, bounds.getNorth());
+      const w = bounds.getWest();
+      const e = bounds.getEast();
+      const rows = 6;
+      const cols = 8;
+      const coords = [];
+      for (let r = 0; r < rows; r++) {
+        const lat = s + ((n - s) * r) / (rows - 1);
+        for (let c = 0; c < cols; c++) {
+          const rawLng = w + ((e - w) * c) / (cols - 1);
+          coords.push({ r: r, c: c, lat: lat, lng: wxNormLng(rawLng) });
+        }
+      }
+
+      const cells = Array.from({ length: rows }, function() {
+        return Array.from({ length: cols }, function() { return null; });
+      });
+      let water = 0;
+      try {
+        const chunks = wxChunk(coords, 12);
+        for (let i = 0; i < chunks.length; i++) {
+          const ch = chunks[i];
+          const lats = ch.map(function(p) { return p.lat.toFixed(2); }).join(',');
+          const lngs = ch.map(function(p) { return p.lng.toFixed(2); }).join(',');
+          const marineUrl = WX_MARINE + '?latitude=' + lats + '&longitude=' + lngs +
+            '&current=wave_height,wave_direction,wave_period,swell_wave_height,swell_wave_direction,swell_wave_period,ocean_current_velocity,ocean_current_direction' +
+            '&velocity_unit=kn';
+          const windUrl = WX_FORECAST + '?latitude=' + lats + '&longitude=' + lngs +
+            '&current=wind_speed_10m,wind_direction_10m&wind_speed_unit=kn';
+          const pair = await Promise.all([wxFetchJson(marineUrl), wxFetchJson(windUrl)]);
+          const marineItems = wxAsList(pair[0]);
+          const windItems = wxAsList(pair[1]);
+          ch.forEach(function(meta, idx) {
+            const m = marineItems[idx] && marineItems[idx].current ? marineItems[idx].current : null;
+            const wcur = windItems[idx] && windItems[idx].current ? windItems[idx].current : null;
+            if (!m && !wcur) return;
+            const cell = {
+              lat: meta.lat,
+              lng: meta.lng,
+              hs: m ? wxNum(m.wave_height) : null,
+              waveDir: m ? wxNum(m.wave_direction) : null,
+              wavePeriod: m ? wxNum(m.wave_period) : null,
+              swellHs: m ? wxNum(m.swell_wave_height) : null,
+              swellDir: m ? wxNum(m.swell_wave_direction) : null,
+              swellPeriod: m ? wxNum(m.swell_wave_period) : null,
+              currentKt: m ? wxNum(m.ocean_current_velocity) : null,
+              currentDir: m ? wxNum(m.ocean_current_direction) : null,
+              windKt: wcur ? wxNum(wcur.wind_speed_10m) : null,
+              windDir: wcur ? wxNum(wcur.wind_direction_10m) : null
+            };
+            if (cell.hs != null || cell.windKt != null || cell.currentKt != null) water++;
+            cells[meta.r][meta.c] = cell;
+          });
+        }
+        wxGrid = { rows: rows, cols: cols, s: s, n: n, w: w, e: e, cells: cells };
+        wxRenderOverlays();
+        wxStatus('Weather grid ready · ' + water + ' water pts');
+        document.getElementById('wx-legend').style.display = wxOverlaysActive() ? 'block' : 'none';
+      } catch (err) {
+        console.warn('Weather grid error', err);
+        wxStatus('Weather API busy or offline — pan to retry');
+      }
+      wxGridBusy = false;
+    }
+
+    function wxSample(lat, lng) {
+      if (!wxGrid) return null;
+      if (lat < wxGrid.s || lat > wxGrid.n) return null;
+      let nLng = lng;
+      while (nLng < wxGrid.w) nLng += 360;
+      while (nLng > wxGrid.e) nLng -= 360;
+      if (nLng < wxGrid.w || nLng > wxGrid.e) return null;
+      const fy = ((lat - wxGrid.s) / (wxGrid.n - wxGrid.s)) * (wxGrid.rows - 1);
+      const fx = ((nLng - wxGrid.w) / (wxGrid.e - wxGrid.w)) * (wxGrid.cols - 1);
+      const r = Math.max(0, Math.min(wxGrid.rows - 1, Math.round(fy)));
+      const c = Math.max(0, Math.min(wxGrid.cols - 1, Math.round(fx)));
+      return wxGrid.cells[r][c];
+    }
+
+    function wxClearOverlay(layer) {
+      layer.clearLayers();
+    }
+
+    function wxRenderOverlays() {
+      wxClearOverlay(wxWaveLayer);
+      wxClearOverlay(wxSwellLayer);
+      wxClearOverlay(wxWindLayer);
+      if (!wxGrid) return;
+      for (let r = 0; r < wxGrid.rows; r++) {
+        for (let c = 0; c < wxGrid.cols; c++) {
+          const cell = wxGrid.cells[r][c];
+          if (!cell) continue;
+          if (cell.hs != null) {
+            L.circleMarker([cell.lat, cell.lng], {
+              radius: 7 + Math.min(10, cell.hs * 1.6),
+              color: wxHsColor(cell.hs),
+              weight: 1,
+              fillColor: wxHsColor(cell.hs),
+              fillOpacity: 0.45,
+              interactive: true
+            }).bindTooltip(
+              'Hs ' + cell.hs.toFixed(1) + ' m' +
+              (cell.wavePeriod != null ? ' · T ' + cell.wavePeriod.toFixed(1) + ' s' : '') +
+              (cell.waveDir != null ? ' · ' + Math.round(cell.waveDir) + '°' : ''),
+              { direction: 'top' }
+            ).addTo(wxWaveLayer);
+          }
+          if (cell.swellHs != null && cell.swellDir != null) {
+            const tip = wxDest(cell.lat, cell.lng, 8 + cell.swellHs * 4, cell.swellDir);
+            L.polyline([[cell.lat, cell.lng], [tip.lat, tip.lng]], {
+              color: '#67e8f9', weight: 2, opacity: 0.9
+            }).addTo(wxSwellLayer);
+            L.circleMarker([cell.lat, cell.lng], {
+              radius: 3, color: '#67e8f9', fillColor: '#67e8f9', fillOpacity: 0.9, weight: 1
+            }).bindTooltip(
+              'Swell ' + cell.swellHs.toFixed(1) + ' m · ' + Math.round(cell.swellDir) + '°' +
+              (cell.swellPeriod != null ? ' · T ' + cell.swellPeriod.toFixed(1) + ' s' : ''),
+              { direction: 'top' }
+            ).addTo(wxSwellLayer);
+          }
+          if (cell.windKt != null && cell.windDir != null) {
+            const downwind = (cell.windDir + 180) % 360;
+            const tip = wxDest(cell.lat, cell.lng, 6 + cell.windKt * 0.35, downwind);
+            L.polyline([[cell.lat, cell.lng], [tip.lat, tip.lng]], {
+              color: wxWindColor(cell.windKt), weight: 2, opacity: 0.95
+            }).addTo(wxWindLayer);
+            L.circleMarker([tip.lat, tip.lng], {
+              radius: 2.4, color: wxWindColor(cell.windKt), fillOpacity: 1, fillColor: wxWindColor(cell.windKt), weight: 1
+            }).bindTooltip(
+              'Wind ' + cell.windKt.toFixed(0) + ' kn from ' + Math.round(cell.windDir) + '°',
+              { direction: 'top' }
+            ).addTo(wxWindLayer);
+          }
+        }
+      }
+      wxRenderRouteWeather();
+    }
+
+    function wxEnsureRoute() {
+      if (waypoints.length < 2) applySelectedPorts();
+      return waypoints.length >= 2;
+    }
+
+    function wxRoutePoints(stepNm) {
+      const pts = [];
+      if (waypoints.length < 2) return pts;
+      pts.push({ lat: waypoints[0].lat, lng: waypoints[0].lng, nm: 0 });
+      let acc = 0;
+      for (let i = 0; i < waypoints.length - 1; i++) {
+        const a = waypoints[i], b = waypoints[i + 1];
+        const dist = wxHaversineNm(a.lat, a.lng, b.lat, b.lng);
+        const n = Math.max(1, Math.round(dist / stepNm));
+        for (let k = 1; k <= n; k++) {
+          const t = k / n;
+          acc += dist / n;
+          pts.push({
+            lat: a.lat + (b.lat - a.lat) * t,
+            lng: a.lng + (b.lng - a.lng) * t,
+            nm: acc
+          });
+        }
+      }
+      return pts;
+    }
+
+    function wxRenderRouteWeather() {
+      wxClearOverlay(wxRouteLayer);
+      if (!map.hasLayer(wxRouteLayer) && wxRouteWx.length === 0) return;
+      const src = wxRouteWx.length ? wxRouteWx : wxRoutePoints(80).map(function(p) {
+        const s = wxSample(p.lat, p.lng) || {};
+        return Object.assign({ lat: p.lat, lng: p.lng }, s);
+      });
+      src.forEach(function(p) {
+        const hs = p.hs != null ? p.hs.toFixed(1) + 'm' : '—';
+        const wind = p.windKt != null ? Math.round(p.windKt) + 'kn' : '—';
+        L.marker([p.lat, p.lng], {
+          icon: L.divIcon({
+            className: 'wx-route-wx-label',
+            html: 'Hs ' + hs + ' · ' + wind,
+            iconSize: [92, 18],
+            iconAnchor: [46, 9]
+          }),
+          interactive: false
+        }).addTo(wxRouteLayer);
+      });
+    }
+
+    function wxCacheKey(lat, lng) {
+      return lat.toFixed(2) + ',' + lng.toFixed(2);
+    }
+
+    async function wxLoadHourly(lat, lng) {
+      const key = wxCacheKey(lat, lng);
+      if (wxHourlyCache[key]) return wxHourlyCache[key];
+      const marineUrl = WX_MARINE + '?latitude=' + lat.toFixed(3) + '&longitude=' + lng.toFixed(3) +
+        '&hourly=wave_height,wave_direction,wave_period,swell_wave_height,swell_wave_direction,swell_wave_period,ocean_current_velocity,ocean_current_direction' +
+        '&forecast_days=8&velocity_unit=kn';
+      const windUrl = WX_FORECAST + '?latitude=' + lat.toFixed(3) + '&longitude=' + lng.toFixed(3) +
+        '&hourly=wind_speed_10m,wind_direction_10m&wind_speed_unit=kn&forecast_days=8';
+      const pair = await Promise.all([wxFetchJson(marineUrl), wxFetchJson(windUrl)]);
+      const rec = { marine: pair[0], wind: pair[1] };
+      wxHourlyCache[key] = rec;
+      return rec;
+    }
+
+    function wxHourIndex(times, iso) {
+      if (!times || !times.length) return 0;
+      const t = new Date(iso).getTime();
+      let best = 0;
+      let bestD = Infinity;
+      for (let i = 0; i < times.length; i++) {
+        const d = Math.abs(new Date(times[i] + 'Z').getTime() - t);
+        if (d < bestD) { bestD = d; best = i; }
+      }
+      return best;
+    }
+
+    function wxFromHourly(rec, iso) {
+      const mh = rec.marine && rec.marine.hourly ? rec.marine.hourly : null;
+      const wh = rec.wind && rec.wind.hourly ? rec.wind.hourly : null;
+      const mi = mh ? wxHourIndex(mh.time, iso) : 0;
+      const wi = wh ? wxHourIndex(wh.time, iso) : 0;
+      return {
+        hs: mh ? wxNum(mh.wave_height[mi]) : null,
+        waveDir: mh ? wxNum(mh.wave_direction[mi]) : null,
+        wavePeriod: mh ? wxNum(mh.wave_period[mi]) : null,
+        swellHs: mh ? wxNum(mh.swell_wave_height[mi]) : null,
+        swellDir: mh ? wxNum(mh.swell_wave_direction[mi]) : null,
+        swellPeriod: mh ? wxNum(mh.swell_wave_period[mi]) : null,
+        currentKt: mh ? wxNum(mh.ocean_current_velocity[mi]) : null,
+        currentDir: mh ? wxNum(mh.ocean_current_direction[mi]) : null,
+        windKt: wh ? wxNum(wh.wind_speed_10m[wi]) : null,
+        windDir: wh ? wxNum(wh.wind_direction_10m[wi]) : null
+      };
+    }
+
+    function wxCurrentUV(kt, dir) {
+      if (kt == null || dir == null) return { u: 0, v: 0 };
+      const rad = dir * Math.PI / 180;
+      return { u: kt * Math.sin(rad), v: kt * Math.cos(rad) };
+    }
+
+    function wxAlongCurrent(heading, currentKt, currentDir) {
+      const uv = wxCurrentUV(currentKt, currentDir);
+      const rad = heading * Math.PI / 180;
+      return uv.u * Math.sin(rad) + uv.v * Math.cos(rad);
+    }
+
+    function wxHeadWind(heading, windKt, windDir) {
+      if (windKt == null || windDir == null) return 0;
+      const from = windDir;
+      const rel = Math.abs(((from - heading + 540) % 360) - 180);
+      return windKt * Math.cos(rel * Math.PI / 180);
+    }
+
+    function wxFuelTph(stw, draft, dwt, hs, headWind) {
+      const baseDaily = 10 + dwt / 4500 + draft * 0.8;
+      const speedFactor = Math.pow(Math.max(1, stw) / 14, 3);
+      const waveAdd = 1 + Math.min(0.55, (hs || 0) * 0.07);
+      const windAdd = 1 + Math.min(0.25, Math.max(0, headWind) * 0.008);
+      return (baseDaily / 24) * speedFactor * waveAdd * windAdd;
+    }
+
+    function wxFmt(iso) {
+      const d = new Date(iso);
+      if (isNaN(d.getTime())) return '—';
+      return d.toISOString().slice(0, 16).replace('T', ' ') + 'Z';
+    }
+
+    function wxSetHud(st) {
+      document.getElementById('wx-h-time').textContent = wxFmt(st.time);
+      document.getElementById('wx-h-eta').textContent = wxFmt(st.eta);
+      document.getElementById('wx-h-lat').textContent = st.lat.toFixed(3);
+      document.getElementById('wx-h-lon').textContent = st.lng.toFixed(3);
+      document.getElementById('wx-h-stw').textContent = st.stw.toFixed(1) + ' kn';
+      document.getElementById('wx-h-sog').textContent = st.sog.toFixed(1) + ' kn';
+      document.getElementById('wx-h-hdg').textContent = Math.round(st.heading) + '°';
+      document.getElementById('wx-h-fuel').textContent = st.fuelUsed.toFixed(1) + ' t';
+      document.getElementById('wx-h-wind').textContent = st.windKt != null
+        ? st.windKt.toFixed(0) + ' kn / ' + Math.round(st.windDir) + '°' : '—';
+      document.getElementById('wx-h-hs').textContent = st.hs != null ? st.hs.toFixed(1) + ' m' : '—';
+      document.getElementById('wx-h-swell').textContent = st.swellHs != null
+        ? st.swellHs.toFixed(1) + ' m / ' + Math.round(st.swellDir || 0) + '°' : '—';
+      document.getElementById('wx-h-cur').textContent = st.currentKt != null
+        ? st.currentKt.toFixed(1) + ' kn / ' + Math.round(st.currentDir || 0) + '°' : '—';
+    }
+
+    function wxPlaceShip(st) {
+      const html = '<div class="wx-ship-tri" style="transform:rotate(' + st.heading + 'deg)"></div>';
+      const icon = L.divIcon({ className: 'wx-ship-icon', html: html, iconSize: [16, 18], iconAnchor: [8, 12] });
+      if (!wxShipMarker) {
+        wxShipMarker = L.marker([st.lat, st.lng], { icon: icon, zIndexOffset: 800 }).addTo(wxShipLayer);
+      } else {
+        wxShipMarker.setLatLng([st.lat, st.lng]);
+        wxShipMarker.setIcon(icon);
+      }
+    }
+
+    function wxShowState(idx) {
+      if (!wxTimeline.length) return;
+      wxPlayIdx = Math.max(0, Math.min(wxTimeline.length - 1, idx));
+      const st = wxTimeline[wxPlayIdx];
+      wxSetHud(st);
+      wxPlaceShip(st);
+      const scrub = document.getElementById('wx-scrub');
+      if (scrub) scrub.value = String(Math.round((wxPlayIdx / Math.max(1, wxTimeline.length - 1)) * 1000));
+    }
+
+    function wxRenderReports(stepH) {
+      const body = document.getElementById('wx-report-body');
+      if (!wxTimeline.length) {
+        body.innerHTML = '<tr><td colspan="6">No reports yet</td></tr>';
+        return;
+      }
+      const rows = [];
+      let nextT = new Date(wxTimeline[0].time).getTime();
+      const stepMs = stepH * 3600 * 1000;
+      wxTimeline.forEach(function(st, i) {
+        const t = new Date(st.time).getTime();
+        if (i === 0 || i === wxTimeline.length - 1 || t + 1000 >= nextT) {
+          rows.push(st);
+          nextT = t + stepMs;
+        }
+      });
+      body.innerHTML = rows.map(function(st) {
+        return '<tr><td>' + wxFmt(st.time).slice(5, 16) + '</td><td>' +
+          (st.hs != null ? st.hs.toFixed(1) : '—') + '</td><td>' +
+          (st.swellHs != null ? st.swellHs.toFixed(1) : '—') + '</td><td>' +
+          (st.windKt != null ? Math.round(st.windKt) : '—') + '</td><td>' +
+          (st.currentKt != null ? st.currentKt.toFixed(1) : '—') + '</td><td>' +
+          st.sog.toFixed(1) + '</td></tr>';
+      }).join('');
+    }
+
+    async function wxBuildTwin() {
+      if (!wxEnsureRoute()) {
+        wxStatus('Need Port A and Port B, or at least two waypoints.');
+        return;
+      }
+      wxPlaying = false;
+      if (wxPlayTimer) { clearInterval(wxPlayTimer); wxPlayTimer = null; }
+      wxStatus('Fetching hourly weather along the route…');
+      const stwCmd = parseFloat(document.getElementById('wx-stw').value) ||
+        parseFloat(document.getElementById('vessel-speed').value) || 14;
+      const draft = parseFloat(document.getElementById('vessel-draft').value) || 11.5;
+      const dwt = parseFloat(document.getElementById('wx-dwt').value) || 35000;
+      const stepH = parseFloat(document.getElementById('wx-step').value) || 3;
+      let departVal = document.getElementById('wx-depart').value;
+      const depart = departVal ? new Date(departVal) : new Date();
+      if (!departVal) {
+        const local = new Date(depart.getTime() - depart.getTimezoneOffset() * 60000);
+        document.getElementById('wx-depart').value = local.toISOString().slice(0, 16);
+      }
+
+      const samples = wxRoutePoints(40);
+      const uniq = [];
+      const seen = {};
+      samples.forEach(function(p) {
+        const k = wxCacheKey(p.lat, p.lng);
+        if (!seen[k]) { seen[k] = true; uniq.push(p); }
+      });
+      try {
+        for (let i = 0; i < uniq.length; i++) {
+          await wxLoadHourly(uniq[i].lat, uniq[i].lng);
+          wxStatus('Hourly weather ' + (i + 1) + '/' + uniq.length);
+        }
+      } catch (err) {
+        console.warn(err);
+        wxStatus('Could not load hourly forecast. Check network.');
+        return;
+      }
+
+      wxRouteWx = samples.filter(function(_, i) { return i % 2 === 0; }).map(function(p) {
+        const rec = wxHourlyCache[wxCacheKey(p.lat, p.lng)];
+        const wx = rec ? wxFromHourly(rec, depart.toISOString()) : {};
+        return Object.assign({ lat: p.lat, lng: p.lng }, wx);
+      });
+      if (map.hasLayer(wxRouteLayer)) wxRenderRouteWeather();
+
+      wxTimeline = [];
+      let fuelUsed = 0;
+      let tMs = depart.getTime();
+      const dtH = 0.25;
+      for (let i = 0; i < samples.length; i++) {
+        const p = samples[i];
+        const q = samples[Math.min(samples.length - 1, i + 1)];
+        const heading = (i < samples.length - 1)
+          ? wxBearing(p.lat, p.lng, q.lat, q.lng)
+          : (wxTimeline.length ? wxTimeline[wxTimeline.length - 1].heading : 0);
+        const rec = wxHourlyCache[wxCacheKey(
+          uniq.reduce(function(best, u) {
+            const d = wxHaversineNm(p.lat, p.lng, u.lat, u.lng);
+            return d < best.d ? { d: d, u: u } : best;
+          }, { d: 1e9, u: uniq[0] }).u.lat,
+          uniq.reduce(function(best, u) {
+            const d = wxHaversineNm(p.lat, p.lng, u.lat, u.lng);
+            return d < best.d ? { d: d, u: u } : best;
+          }, { d: 1e9, u: uniq[0] }).u.lng
+        )];
+        const iso = new Date(tMs).toISOString();
+        const wx = rec ? wxFromHourly(rec, iso) : (wxSample(p.lat, p.lng) || {});
+        const along = wxAlongCurrent(heading, wx.currentKt, wx.currentDir);
+        const hs = wx.hs || 0;
+        const stw = Math.max(4, stwCmd - Math.min(3.5, hs * 0.35));
+        const sog = Math.max(1.2, stw + along);
+        const head = wxHeadWind(heading, wx.windKt, wx.windDir);
+        const dist = (i < samples.length - 1) ? wxHaversineNm(p.lat, p.lng, q.lat, q.lng) : 0;
+        const hours = dist > 0 ? dist / sog : 0;
+        fuelUsed += wxFuelTph(stw, draft, dwt, hs, head) * hours;
+        wxTimeline.push({
+          time: iso,
+          lat: p.lat,
+          lng: p.lng,
+          heading: heading,
+          stw: stw,
+          sog: sog,
+          fuelUsed: fuelUsed,
+          hs: wx.hs,
+          swellHs: wx.swellHs,
+          swellDir: wx.swellDir,
+          windKt: wx.windKt,
+          windDir: wx.windDir,
+          currentKt: wx.currentKt,
+          currentDir: wx.currentDir,
+          eta: null
+        });
+        tMs += hours * 3600 * 1000;
+        if (hours > dtH * 8) {
+          // keep timeline dense enough for playback
+        }
+      }
+      const eta = wxTimeline.length ? wxTimeline[wxTimeline.length - 1].time : depart.toISOString();
+      wxTimeline.forEach(function(st) { st.eta = eta; });
+      wxRenderReports(stepH);
+      wxShowState(0);
+      wxStatus('Twin ready · ' + wxTimeline.length + ' steps · ETA ' + wxFmt(eta));
+    }
+
+    function wxPlay() {
+      if (!wxTimeline.length) return;
+      wxPlaying = true;
+      if (wxPlayTimer) clearInterval(wxPlayTimer);
+      wxPlayTimer = setInterval(function() {
+        if (!wxPlaying) return;
+        if (wxPlayIdx >= wxTimeline.length - 1) {
+          wxPlaying = false;
+          clearInterval(wxPlayTimer);
+          wxPlayTimer = null;
+          return;
+        }
+        wxShowState(wxPlayIdx + 1);
+      }, Math.max(40, 1000 / (parseFloat(document.getElementById('wx-play-speed').value) / 20)));
+    }
+
+    function wxPause() {
+      wxPlaying = false;
+      if (wxPlayTimer) { clearInterval(wxPlayTimer); wxPlayTimer = null; }
+    }
+
+    document.getElementById('wx-class').addEventListener('change', function() {
+      const p = CLASS_PRESET[this.value] || CLASS_PRESET.general;
+      document.getElementById('wx-loa').value = p.loa;
+      document.getElementById('wx-beam').value = p.beam;
+      document.getElementById('wx-dwt').value = p.dwt;
+    });
+    document.getElementById('wx-btn-run').addEventListener('click', function() { wxBuildTwin(); });
+    document.getElementById('wx-btn-play').addEventListener('click', wxPlay);
+    document.getElementById('wx-btn-pause').addEventListener('click', wxPause);
+    document.getElementById('wx-scrub').addEventListener('input', function() {
+      if (!wxTimeline.length) return;
+      const idx = Math.round((parseInt(this.value, 10) / 1000) * (wxTimeline.length - 1));
+      wxShowState(idx);
+    });
+
+    L.control.layers(null, {
+      'Wave height (Hs)': wxWaveLayer,
+      'Swell direction': wxSwellLayer,
+      'Wind vectors': wxWindLayer,
+      'Route weather samples': wxRouteLayer
+    }, { collapsed: false, position: 'topleft' }).addTo(map);
+
+    map.on('overlayadd', function(e) {
+      if (e.layer === wxWaveLayer || e.layer === wxSwellLayer || e.layer === wxWindLayer || e.layer === wxRouteLayer) {
+        document.getElementById('wx-legend').style.display = 'block';
+        if (!wxGrid) wxBuildGrid();
+        else wxRenderOverlays();
+        if (e.layer === wxRouteLayer) {
+          wxEnsureRoute();
+          wxRenderRouteWeather();
+        }
+      }
+    });
+    map.on('overlayremove', function(e) {
+      if (!wxOverlaysActive()) document.getElementById('wx-legend').style.display = 'none';
+    });
+    map.on('moveend', function() {
+      if (!wxOverlaysActive()) return;
+      clearTimeout(wxFetchTimer);
+      wxFetchTimer = setTimeout(wxBuildGrid, 400);
+    });
+
+    const spd = document.getElementById('vessel-speed');
+    if (spd) document.getElementById('wx-stw').value = spd.value || '14';
+    const now = new Date();
+    const local = new Date(now.getTime() - now.getTimezoneOffset() * 60000);
+    document.getElementById('wx-depart').value = local.toISOString().slice(0, 16);
+  })();
 </script>
 </body>
 </html>
