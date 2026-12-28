@@ -127,6 +127,7 @@
     #wx-val-table th { color: #94a3b8; position: sticky; top: 0; background: #0f172a; }
     #wx-val-table td:first-child, #wx-val-table th:first-child { text-align: left; }
     .wx-obs-row { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; margin-bottom: 4px; }
+    .wx-avi-note { color: #94a3b8; font-size: 10px; line-height: 1.35; margin: 0 0 8px; }
   </style>
 </head>
 <body>
@@ -383,6 +384,12 @@
     <label>Timeline
       <input type="range" id="wx-scrub" min="0" max="1000" value="0" />
     </label>
+    <h3>Route animations</h3>
+    <p class="wx-avi-note">Download AVI files for the selected route. Wave/swell uses height colors. Currents are shown en route. Both show ship heading and speed after weather.</p>
+    <div class="wx-grid" style="margin-bottom:6px;">
+      <button type="button" id="wx-btn-avi-waves">Wave/swell AVI</button>
+      <button type="button" id="wx-btn-avi-currents">Currents AVI</button>
+    </div>
     <div id="wx-hud">
       <div><b>Time</b> <span id="wx-h-time">—</span></div>
       <div><b>ETA</b> <span id="wx-h-eta">—</span></div>
@@ -4119,9 +4126,401 @@
       };
       reader.readAsText(file);
     });
+    function wxCurrentColor(kt) {
+      if (kt == null) return '#64748b';
+      if (kt < 0.5) return '#0284c7';
+      if (kt < 1.0) return '#10b981';
+      if (kt < 1.8) return '#facc15';
+      if (kt < 2.5) return '#f97316';
+      return '#ef4444';
+    }
+
+    function wxLerp(a, b, t) {
+      if (a == null && b == null) return null;
+      if (a == null) return b;
+      if (b == null) return a;
+      return a + (b - a) * t;
+    }
+
+    function wxLerpAngle(a, b, t) {
+      if (a == null && b == null) return 0;
+      if (a == null) return b;
+      if (b == null) return a;
+      const d = ((b - a + 540) % 360) - 180;
+      return (a + d * t + 360) % 360;
+    }
+
+    function wxUnwrapLng(lng, ref) {
+      let x = lng;
+      while (x - ref > 180) x -= 360;
+      while (x - ref < -180) x += 360;
+      return x;
+    }
+
+    function wxInterpTimeline(t01) {
+      const n = wxTimeline.length;
+      if (!n) return null;
+      const f = Math.max(0, Math.min(1, t01)) * (n - 1);
+      const i = Math.min(n - 2, Math.floor(f));
+      const u = n === 1 ? 0 : f - i;
+      const a = wxTimeline[Math.max(0, i)];
+      const b = wxTimeline[Math.min(n - 1, i + 1)];
+      const tMs = new Date(a.time).getTime() + (new Date(b.time).getTime() - new Date(a.time).getTime()) * u;
+      return {
+        time: new Date(tMs).toISOString(),
+        lat: wxLerp(a.lat, b.lat, u),
+        lng: wxLerp(a.lng, b.lng, u),
+        heading: wxLerpAngle(a.heading, b.heading, u),
+        stw: wxLerp(a.stw, b.stw, u),
+        sog: wxLerp(a.sog, b.sog, u),
+        hs: wxLerp(a.hs, b.hs, u),
+        swellHs: wxLerp(a.swellHs, b.swellHs, u),
+        swellDir: wxLerpAngle(a.swellDir, b.swellDir, u),
+        waveDir: wxLerpAngle(a.waveDir, b.waveDir, u),
+        currentKt: wxLerp(a.currentKt, b.currentKt, u),
+        currentDir: wxLerpAngle(a.currentDir, b.currentDir, u),
+        windKt: wxLerp(a.windKt, b.windKt, u),
+        fuelUsed: wxLerp(a.fuelUsed, b.fuelUsed, u)
+      };
+    }
+
+    function wxAviProjector(width, height, pad) {
+      const ref = wxTimeline[0] ? wxTimeline[0].lng : (waypoints[0] ? waypoints[0].lng : 0);
+      const pts = wxTimeline.length ? wxTimeline : waypoints;
+      let minLat = 90, maxLat = -90, minLng = 180, maxLng = -180;
+      pts.forEach(function(p) {
+        const lng = wxUnwrapLng(p.lng, ref);
+        minLat = Math.min(minLat, p.lat);
+        maxLat = Math.max(maxLat, p.lat);
+        minLng = Math.min(minLng, lng);
+        maxLng = Math.max(maxLng, lng);
+      });
+      const latPad = Math.max(0.35, (maxLat - minLat) * 0.22);
+      const lngPad = Math.max(0.35, (maxLng - minLng) * 0.22);
+      minLat -= latPad; maxLat += latPad; minLng -= lngPad; maxLng += lngPad;
+      const spanLat = Math.max(0.2, maxLat - minLat);
+      const spanLng = Math.max(0.2, maxLng - minLng);
+      const left = 78;
+      const right = width - 78;
+      const top = 58;
+      const bottom = height - 168;
+      return function(lat, lng) {
+        const x = left + ((wxUnwrapLng(lng, ref) - minLng) / spanLng) * (right - left);
+        const y = top + ((maxLat - lat) / spanLat) * (bottom - top);
+        return { x: x, y: y };
+      };
+    }
+
+    function wxDrawAviHud(ctx, st, kind, width) {
+      const x = width - 334;
+      const y = ctx.canvas.height - 150;
+      ctx.fillStyle = 'rgba(15, 23, 42, 0.88)';
+      ctx.fillRect(x, y, 318, 118);
+      ctx.strokeStyle = '#334155';
+      ctx.strokeRect(x, y, 318, 118);
+      ctx.fillStyle = '#38bdf8';
+      ctx.font = '700 14px system-ui, sans-serif';
+      ctx.fillText(kind === 'waves' ? 'Route waves & swell' : 'Route currents', x + 12, y + 22);
+      ctx.fillStyle = '#e2e8f0';
+      ctx.font = '12px system-ui, sans-serif';
+      ctx.fillText(wxFmt(st.time), x + 12, y + 42);
+      ctx.fillText('Heading ' + Math.round(st.heading) + '°', x + 12, y + 62);
+      ctx.fillText('STW ' + st.stw.toFixed(1) + ' kn   SOG ' + st.sog.toFixed(1) + ' kn', x + 12, y + 80);
+      if (kind === 'waves') {
+        ctx.fillText('Hs ' + (st.hs != null ? st.hs.toFixed(1) : '—') + ' m   Swell ' +
+          (st.swellHs != null ? st.swellHs.toFixed(1) : '—') + ' m', x + 12, y + 98);
+      } else {
+        ctx.fillText('Current ' + (st.currentKt != null ? st.currentKt.toFixed(1) : '—') + ' kn / ' +
+          Math.round(st.currentDir || 0) + '°', x + 12, y + 98);
+      }
+      ctx.fillStyle = '#94a3b8';
+      ctx.font = '11px system-ui, sans-serif';
+      ctx.fillText(kind === 'waves' ? 'Hs / swell color scale 0–6+ m' : 'Current color scale 0–2.5+ kn', 16, 28);
+    }
+
+    function wxDrawAviShip(ctx, xy, heading) {
+      ctx.save();
+      ctx.translate(xy.x, xy.y);
+      ctx.rotate(heading * Math.PI / 180);
+      ctx.beginPath();
+      ctx.moveTo(0, -14);
+      ctx.lineTo(8, 10);
+      ctx.lineTo(0, 5);
+      ctx.lineTo(-8, 10);
+      ctx.closePath();
+      ctx.fillStyle = '#fbbf24';
+      ctx.strokeStyle = '#0f172a';
+      ctx.lineWidth = 1.5;
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    function wxDrawAviLegend(ctx, kind, height) {
+      const y = height - 28;
+      const colors = kind === 'waves'
+        ? ['#22c55e', '#84cc16', '#eab308', '#f97316', '#ef4444', '#7f1d1d']
+        : ['#0284c7', '#10b981', '#facc15', '#f97316', '#ef4444'];
+      colors.forEach(function(c, i) {
+        ctx.fillStyle = c;
+        ctx.fillRect(16 + i * 28, y, 26, 10);
+      });
+      ctx.fillStyle = '#cbd5e1';
+      ctx.font = '11px system-ui, sans-serif';
+      ctx.fillText(kind === 'waves' ? 'Wave / swell height' : 'Current speed', 16, y - 6);
+    }
+
+    function wxRenderAviFrame(ctx, kind, frame, frames, project, particles) {
+      const w = ctx.canvas.width;
+      const h = ctx.canvas.height;
+      const st = wxInterpTimeline(frames <= 1 ? 0 : frame / (frames - 1));
+      ctx.fillStyle = '#071525';
+      ctx.fillRect(0, 0, w, h);
+
+      if (kind === 'waves') {
+        for (let y = 36; y < h; y += 12) {
+          ctx.beginPath();
+          for (let x = 0; x <= w; x += 8) {
+            const yy = y + Math.sin(x * 0.028 + frame * 0.38 + y * 0.03) * (2.2 + (st.hs || 0.8) * 1.1);
+            if (x === 0) ctx.moveTo(x, yy); else ctx.lineTo(x, yy);
+          }
+          ctx.strokeStyle = wxHsColor(st.hs);
+          ctx.globalAlpha = 0.18;
+          ctx.lineWidth = 1.4;
+          ctx.stroke();
+        }
+        ctx.globalAlpha = 1;
+      }
+
+      ctx.beginPath();
+      wxTimeline.forEach(function(p, i) {
+        const xy = project(p.lat, p.lng);
+        if (i === 0) ctx.moveTo(xy.x, xy.y); else ctx.lineTo(xy.x, xy.y);
+      });
+      ctx.strokeStyle = '#38bdf8';
+      ctx.lineWidth = 3;
+      ctx.stroke();
+
+      const step = Math.max(1, Math.floor(wxTimeline.length / 14));
+      for (let i = 0; i < wxTimeline.length; i += step) {
+        const p = wxTimeline[i];
+        const xy = project(p.lat, p.lng);
+        if (kind === 'waves') {
+          ctx.beginPath();
+          ctx.arc(xy.x, xy.y, 7 + Math.min(10, (p.hs || 0) * 1.5), 0, Math.PI * 2);
+          ctx.fillStyle = wxHsColor(p.hs);
+          ctx.globalAlpha = 0.55;
+          ctx.fill();
+          ctx.globalAlpha = 1;
+          if (p.swellHs != null && p.swellDir != null) {
+            const tip = wxDest(p.lat, p.lng, 10 + p.swellHs * 5, p.swellDir);
+            const txy = project(tip.lat, tip.lng);
+            ctx.beginPath();
+            ctx.moveTo(xy.x, xy.y);
+            ctx.lineTo(txy.x, txy.y);
+            ctx.strokeStyle = wxHsColor(p.swellHs);
+            ctx.lineWidth = 2.4;
+            ctx.stroke();
+          }
+        } else if (p.currentKt != null && p.currentDir != null) {
+          const tip = wxDest(p.lat, p.lng, 8 + p.currentKt * 10, p.currentDir);
+          const txy = project(tip.lat, tip.lng);
+          ctx.beginPath();
+          ctx.moveTo(xy.x, xy.y);
+          ctx.lineTo(txy.x, txy.y);
+          ctx.strokeStyle = wxCurrentColor(p.currentKt);
+          ctx.lineWidth = 2.2;
+          ctx.stroke();
+          ctx.beginPath();
+          ctx.arc(txy.x, txy.y, 2.6, 0, Math.PI * 2);
+          ctx.fillStyle = wxCurrentColor(p.currentKt);
+          ctx.fill();
+        }
+      }
+
+      if (kind === 'currents') {
+        particles.forEach(function(pt) {
+          const idx = Math.max(0, Math.min(wxTimeline.length - 1, Math.round(pt.u * (wxTimeline.length - 1))));
+          const src = wxTimeline[idx];
+          const uv = wxCurrentUV(src.currentKt, src.currentDir);
+          pt.lat += uv.v * 0.012;
+          pt.lng += uv.u * 0.012;
+          pt.life -= 1;
+          if (pt.life <= 0) {
+            pt.u = Math.random();
+            const spawn = wxInterpTimeline(pt.u);
+            pt.lat = spawn.lat + (Math.random() - 0.5) * 0.18;
+            pt.lng = spawn.lng + (Math.random() - 0.5) * 0.18;
+            pt.life = 18 + Math.random() * 16;
+          }
+          const xy = project(pt.lat, pt.lng);
+          ctx.beginPath();
+          ctx.arc(xy.x, xy.y, 2.2, 0, Math.PI * 2);
+          ctx.fillStyle = wxCurrentColor(src.currentKt);
+          ctx.globalAlpha = 0.9;
+          ctx.fill();
+          ctx.globalAlpha = 1;
+        });
+      }
+
+      const ship = project(st.lat, st.lng);
+      wxDrawAviShip(ctx, ship, st.heading);
+      ctx.fillStyle = '#f8fafc';
+      ctx.font = '700 12px system-ui, sans-serif';
+      ctx.fillText(Math.round(st.heading) + '°  ' + st.sog.toFixed(1) + ' kn', ship.x + 12, ship.y - 12);
+      wxDrawAviHud(ctx, st, kind, w);
+      wxDrawAviLegend(ctx, kind, h);
+    }
+
+    function wxAviBytes(str) {
+      const out = new Uint8Array(str.length);
+      for (let i = 0; i < str.length; i++) out[i] = str.charCodeAt(i);
+      return out;
+    }
+
+    function wxAviU16(n) {
+      return new Uint8Array([n & 255, (n >> 8) & 255]);
+    }
+
+    function wxAviU32(n) {
+      return new Uint8Array([n & 255, (n >>> 8) & 255, (n >>> 16) & 255, (n >>> 24) & 255]);
+    }
+
+    function wxAviConcat(parts) {
+      let len = 0;
+      parts.forEach(function(p) { len += p.length; });
+      const out = new Uint8Array(len);
+      let o = 0;
+      parts.forEach(function(p) { out.set(p, o); o += p.length; });
+      return out;
+    }
+
+    function wxAviChunk(fourcc, data) {
+      const pad = data.length & 1;
+      return wxAviConcat([
+        wxAviBytes(fourcc),
+        wxAviU32(data.length),
+        data,
+        pad ? new Uint8Array(1) : new Uint8Array(0)
+      ]);
+    }
+
+    function wxAviList(fourcc, data) {
+      return wxAviChunk('LIST', wxAviConcat([wxAviBytes(fourcc), data]));
+    }
+
+    function wxJpegFromCanvas(canvas) {
+      const dataUrl = canvas.toDataURL('image/jpeg', 0.84);
+      const bin = atob(dataUrl.split(',')[1]);
+      const out = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+      return out;
+    }
+
+    function wxEncodeMjpegAvi(frames, width, height, fps) {
+      const n = frames.length;
+      let maxFrame = 0;
+      frames.forEach(function(f) { if (f.length > maxFrame) maxFrame = f.length; });
+      const micro = Math.round(1e6 / fps);
+      const avih = wxAviConcat([
+        wxAviU32(micro), wxAviU32(maxFrame * fps), wxAviU32(0), wxAviU32(0x10),
+        wxAviU32(n), wxAviU32(0), wxAviU32(1), wxAviU32(maxFrame),
+        wxAviU32(width), wxAviU32(height), wxAviU32(0), wxAviU32(0), wxAviU32(0), wxAviU32(0)
+      ]);
+      const strh = wxAviConcat([
+        wxAviBytes('vids'), wxAviBytes('MJPG'), wxAviU32(0), wxAviU16(0), wxAviU16(0),
+        wxAviU32(0), wxAviU32(1), wxAviU32(fps), wxAviU32(0), wxAviU32(n),
+        wxAviU32(maxFrame), wxAviU32(0xffffffff), wxAviU32(0),
+        wxAviU16(0), wxAviU16(0), wxAviU16(width), wxAviU16(height)
+      ]);
+      const strf = wxAviConcat([
+        wxAviU32(40), wxAviU32(width), wxAviU32(height), wxAviU16(1), wxAviU16(24),
+        wxAviBytes('MJPG'), wxAviU32(maxFrame), wxAviU32(0), wxAviU32(0), wxAviU32(0), wxAviU32(0)
+      ]);
+      const hdrl = wxAviList('hdrl', wxAviConcat([
+        wxAviChunk('avih', avih),
+        wxAviList('strl', wxAviConcat([wxAviChunk('strh', strh), wxAviChunk('strf', strf)]))
+      ]));
+      const moviParts = [wxAviBytes('movi')];
+      const idxParts = [];
+      let offset = 4;
+      frames.forEach(function(jpeg) {
+        const chunk = wxAviChunk('00dc', jpeg);
+        moviParts.push(chunk);
+        idxParts.push(wxAviConcat([
+          wxAviBytes('00dc'), wxAviU32(0x10), wxAviU32(offset), wxAviU32(jpeg.length)
+        ]));
+        offset += chunk.length;
+      });
+      const movi = wxAviList('movi', wxAviConcat(moviParts.slice(1)));
+      const idx1 = wxAviChunk('idx1', wxAviConcat(idxParts));
+      const body = wxAviConcat([wxAviBytes('AVI '), hdrl, movi, idx1]);
+      return new Blob([wxAviConcat([wxAviBytes('RIFF'), wxAviU32(body.length), body])], { type: 'video/avi' });
+    }
+
+    async function wxEnsureTwinForAnim() {
+      if (!wxEnsureRoute()) throw new Error('Need Port A and Port B, or at least two waypoints.');
+      if (wxTimeline.length < 2) await wxBuildTwin();
+      if (wxTimeline.length < 2) throw new Error('Could not build the twin voyage for animation.');
+    }
+
+    async function wxRenderRouteAvi(kind) {
+      await wxEnsureTwinForAnim();
+      const width = 960;
+      const height = 540;
+      const fps = 8;
+      const framesN = 64;
+      const canvas = document.createElement('canvas');
+      canvas.width = width;
+      canvas.height = height;
+      const ctx = canvas.getContext('2d');
+      const project = wxAviProjector(width, height, 48);
+      const particles = [];
+      for (let i = 0; i < 70; i++) {
+        const u = Math.random();
+        const spawn = wxInterpTimeline(u);
+        particles.push({
+          u: u,
+          lat: spawn.lat + (Math.random() - 0.5) * 0.18,
+          lng: spawn.lng + (Math.random() - 0.5) * 0.18,
+          life: 12 + Math.random() * 20
+        });
+      }
+      const jpegs = [];
+      for (let i = 0; i < framesN; i++) {
+        wxRenderAviFrame(ctx, kind, i, framesN, project, particles);
+        jpegs.push(wxJpegFromCanvas(canvas));
+        if (i % 8 === 0) {
+          wxStatus('Rendering ' + (kind === 'waves' ? 'wave/swell' : 'currents') + ' AVI ' + (i + 1) + '/' + framesN);
+          await new Promise(function(resolve) { setTimeout(resolve, 0); });
+        }
+      }
+      return wxEncodeMjpegAvi(jpegs, width, height, fps);
+    }
+
+    async function wxDownloadRouteAvi(kind) {
+      try {
+        wxStatus('Preparing route animation…');
+        const blob = await wxRenderRouteAvi(kind);
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(blob);
+        a.download = kind === 'waves' ? 'navoptix_route_waves_swell.avi' : 'navoptix_route_currents.avi';
+        a.click();
+        setTimeout(function() { URL.revokeObjectURL(a.href); }, 4000);
+        wxStatus('Downloaded ' + a.download + ' · ' + Math.round(blob.size / 1024) + ' KB');
+        return blob;
+      } catch (err) {
+        console.warn(err);
+        wxStatus(err && err.message ? err.message : 'Animation export failed');
+        return null;
+      }
+    }
+
     document.getElementById('wx-btn-run').addEventListener('click', function() { wxBuildTwin(); });
     document.getElementById('wx-btn-play').addEventListener('click', wxPlay);
     document.getElementById('wx-btn-pause').addEventListener('click', wxPause);
+    document.getElementById('wx-btn-avi-waves').addEventListener('click', function() { wxDownloadRouteAvi('waves'); });
+    document.getElementById('wx-btn-avi-currents').addEventListener('click', function() { wxDownloadRouteAvi('currents'); });
     document.getElementById('wx-scrub').addEventListener('input', function() {
       if (!wxTimeline.length) return;
       const idx = Math.round((parseInt(this.value, 10) / 1000) * (wxTimeline.length - 1));
