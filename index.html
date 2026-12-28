@@ -11,12 +11,14 @@
     * { box-sizing: border-box; margin: 0; padding: 0; font-family: system-ui, -apple-system, sans-serif; }
     html, body { width: 100%; height: 100%; overflow: hidden; background: #0f172a; color: #f8fafc; }
     body { display: flex; }
-    #sidebar { width: 410px; height: 100vh; background: #1e293b; border-right: 1px solid #334155; display: flex; flex-direction: column; z-index: 1000; flex-shrink: 0; }
+    #sidebar { width: 410px; height: 100vh; background: #1e293b; border-right: 1px solid #334155; display: flex; flex-direction: column; z-index: 1000; flex-shrink: 0; overflow-y: auto; overflow-x: hidden; min-height: 0; }
+    #sidebar > .header, #sidebar > #vessel-panel, #sidebar > .toolbar, #sidebar > .controls-grid,
+    #sidebar > .opt-panel, #sidebar > .stats-bar, #sidebar > .io-bar { flex-shrink: 0; }
     .header { padding: 12px 16px; background: #0f172a; border-bottom: 1px solid #334155; }
     .header h1 { font-size: 16px; font-weight: 700; color: #38bdf8; }
     .header p { font-size: 11px; color: #94a3b8; margin-top: 2px; line-height: 1.4; }
     .toolbar { display: flex; flex-wrap: wrap; gap: 6px; padding: 8px 16px; background: #1e293b; border-bottom: 1px solid #334155; }
-    button, select, input[type="number"], input[type="text"], input[type="range"] {
+    button, select, input[type="number"], input[type="text"], input[type="password"], input[type="email"], input[type="range"] {
       background: #334155; color: #f8fafc; border: 1px solid #475569; border-radius: 4px; padding: 5px 8px; font-size: 12px; cursor: pointer;
     }
     input[type="range"] { padding: 0; accent-color: #38bdf8; }
@@ -35,7 +37,7 @@
     .opt-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-top: 2px; }
     .stats-bar { padding: 7px 16px; background: #0f172a; font-size: 11px; display: flex; flex-wrap: wrap; gap: 6px; justify-content: space-between; border-bottom: 1px solid #334155; color: #38bdf8; font-weight: 600; }
     #opt-status { font-size: 11px; color: #a7f3d0; min-height: 14px; }
-    #wp-list { flex: 1; overflow-y: auto; padding: 8px 16px; display: flex; flex-direction: column; gap: 7px; }
+    #wp-list { flex: 1 1 auto; min-height: 140px; overflow-y: auto; padding: 8px 16px; display: flex; flex-direction: column; gap: 7px; }
     .wp-card { background: #0f172a; border: 1px solid #334155; border-radius: 6px; padding: 7px 9px; font-size: 12px; }
     .wp-card-top { display: flex; justify-content: space-between; align-items: center; margin-bottom: 5px; }
     .wp-card-top input { width: 145px; font-weight: 600; background: #1e293b; }
@@ -62,80 +64,168 @@
       background: linear-gradient(90deg, #0284c7, #10b981, #facc15, #f97316, #ef4444);
     }
     .legend-labels { display: flex; justify-content: space-between; font-size: 10px; color: #94a3b8; margin-top: 2px; }
-    /* Weather overlays + ship digital twin (additive) */
-    #wx-legend {
-      position: absolute; bottom: 26px; left: 12px; z-index: 1000;
-      background: rgba(15, 23, 42, 0.92); border: 1px solid #334155; border-radius: 6px;
-      padding: 8px 10px; font-size: 11px; color: #e2e8f0; display: none; min-width: 168px;
+    #analyst-login {
+      display: flex; position: fixed; inset: 0; z-index: 5000; background: #081220;
+      align-items: center; justify-content: center;
     }
-    #wx-legend .wx-leg-title { font-weight: 700; color: #38bdf8; margin-bottom: 4px; }
-    #wx-legend .wx-leg-row { margin-top: 5px; }
-    .wx-hs-bar, .wx-wind-bar {
-      width: 150px; height: 8px; border-radius: 4px; margin-top: 3px;
+    body:not(.needs-login) #analyst-login { display: none; }
+    #change-pass {
+      display: none; position: fixed; inset: 0; z-index: 5100; background: #081220;
+      align-items: center; justify-content: center;
     }
-    .wx-hs-bar { background: linear-gradient(90deg, #22c55e, #eab308, #f97316, #ef4444, #7f1d1d); }
-    .wx-wind-bar { background: linear-gradient(90deg, #38bdf8, #818cf8, #c084fc, #f472b6); }
-    /* Keep original Leaflet Layers button clear of the twin panel */
-    .leaflet-top.leaflet-right { right: 368px; z-index: 1200; }
-    .leaflet-control-layers { z-index: 1200; }
-    .leaflet-top.leaflet-left .leaflet-control-layers { margin-top: 10px; }
-    .wx-weather-layers-title {
-      font: 700 11px/1.2 system-ui, sans-serif; color: #0f172a;
-      padding: 4px 6px 2px; background: #fff; border-bottom: 1px solid #cbd5e1;
+    body.needs-password-change #change-pass { display: flex; }
+    body.needs-password-change #analyst-login { display: none; }
+    body.needs-login #sidebar, body.needs-login #map-container,
+    body.needs-login #users-manager,
+    body.needs-password-change #sidebar, body.needs-password-change #map-container,
+    body.needs-password-change #users-manager {
+      visibility: hidden; pointer-events: none;
     }
-    #wx-twin-panel {
-      position: absolute; top: 12px; right: 12px; z-index: 1100; width: 348px;
-      max-height: calc(100vh - 48px); overflow-y: auto;
-      background: rgba(15, 23, 42, 0.94); border: 1px solid #334155; border-radius: 8px;
-      padding: 10px 12px; font-size: 11px; color: #e2e8f0;
-      box-shadow: 0 8px 24px rgba(0,0,0,0.35);
+    #analyst-login .al-card {
+      width: min(360px, 92vw); background: #0f2438; border: 1px solid rgba(255,255,255,0.12);
+      border-radius: 10px; padding: 22px 22px 18px; color: #e8eef3;
     }
-    #wx-twin-panel h2 { font-size: 13px; color: #38bdf8; margin-bottom: 6px; }
-    #wx-twin-panel label { display: flex; flex-direction: column; gap: 2px; color: #cbd5e1; margin-bottom: 6px; }
-    #wx-twin-panel .wx-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
-    #wx-twin-panel input, #wx-twin-panel select, #wx-twin-panel button {
-      background: #334155; color: #f8fafc; border: 1px solid #475569; border-radius: 4px; padding: 4px 6px; font-size: 11px;
+    #analyst-login h1 { margin: 0 0 6px; font-size: 18px; color: #fff; }
+    #analyst-login .al-sub { font-size: 12px; color: #8aa0b4; margin: 0 0 16px; line-height: 1.4; }
+    #analyst-login label { display: block; font-size: 11px; letter-spacing: .04em; text-transform: uppercase; color: #8aa0b4; margin: 10px 0 4px; }
+    #analyst-login input {
+      width: 100%; font-size: 13px; padding: 8px 10px; border-radius: 5px;
+      border: 1px solid rgba(255,255,255,0.16); background: rgba(255,255,255,0.06); color: #fff;
     }
-    #wx-twin-panel button { cursor: pointer; }
-    #wx-twin-panel button.wx-go { background: #059669; border-color: #047857; font-weight: 700; }
-    #wx-twin-status { color: #a7f3d0; min-height: 16px; margin: 4px 0 6px; line-height: 1.35; }
-    #wx-hud { display: grid; grid-template-columns: 1fr 1fr; gap: 3px 8px; margin: 6px 0; color: #f8fafc; }
-    #wx-hud b { color: #94a3b8; font-weight: 600; }
-    #wx-report-wrap { max-height: 180px; overflow: auto; border: 1px solid #334155; border-radius: 4px; }
-    #wx-report { width: 100%; border-collapse: collapse; font-size: 10px; }
-    #wx-report th, #wx-report td { border-bottom: 1px solid #1e293b; padding: 3px 4px; text-align: right; }
-    #wx-report th { color: #94a3b8; position: sticky; top: 0; background: #0f172a; }
-    #wx-report td:first-child, #wx-report th:first-child { text-align: left; }
-    .wx-ship-icon { background: transparent; border: none; }
-    .wx-ship-tri {
-      width: 0; height: 0; border-left: 7px solid transparent; border-right: 7px solid transparent;
-      border-bottom: 16px solid #fbbf24; filter: drop-shadow(0 0 3px #000);
-      transform-origin: 50% 70%;
+    #analyst-login button.primary {
+      width: 100%; margin-top: 16px; font-size: 13px; font-weight: 700; padding: 10px;
+      border-radius: 5px; border: 1px solid #0284c7; background: #0284c7; color: #fff; cursor: pointer;
     }
-    .wx-route-wx-label {
-      background: rgba(15,23,42,0.88); border: 1px solid #475569; color: #e2e8f0;
-      padding: 2px 5px; border-radius: 4px; font-size: 10px; white-space: nowrap;
+    #analyst-login .al-msg { min-height: 1.3em; margin-top: 10px; font-size: 12px; color: #e07070; }
+    #analyst-login [hidden], #change-pass [hidden], #usr-resend[hidden] { display: none !important; }
+    #change-pass .al-card {
+      width: min(360px, 92vw); background: #0f2438; border: 1px solid rgba(255,255,255,0.12);
+      border-radius: 10px; padding: 22px 22px 18px; color: #e8eef3;
     }
-    #wx-twin-panel h3 { font-size: 12px; color: #7dd3fc; margin: 8px 0 6px; }
-    #wx-val-status { font-weight: 700; margin: 6px 0; }
-    #wx-val-status.pass { color: #6ee7b7; }
-    #wx-val-status.warn { color: #fcd34d; }
-    #wx-val-status.fail { color: #fca5a5; }
-    #wx-val-wrap { max-height: 160px; overflow: auto; border: 1px solid #334155; border-radius: 4px; margin-top: 6px; }
-    #wx-val-table { width: 100%; border-collapse: collapse; font-size: 10px; }
-    #wx-val-table th, #wx-val-table td { border-bottom: 1px solid #1e293b; padding: 3px 4px; text-align: right; }
-    #wx-val-table th { color: #94a3b8; position: sticky; top: 0; background: #0f172a; }
-    #wx-val-table td:first-child, #wx-val-table th:first-child { text-align: left; }
-    .wx-obs-row { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; margin-bottom: 4px; }
-    .wx-avi-note { color: #94a3b8; font-size: 10px; line-height: 1.35; margin: 0 0 8px; }
+    #change-pass h1 { margin: 0 0 6px; font-size: 18px; color: #fff; }
+    #change-pass .al-sub { font-size: 12px; color: #8aa0b4; margin: 0 0 16px; line-height: 1.4; }
+    #change-pass label { display: block; font-size: 11px; letter-spacing: .04em; text-transform: uppercase; color: #8aa0b4; margin: 10px 0 4px; }
+    #change-pass input {
+      width: 100%; font-size: 13px; padding: 8px 10px; border-radius: 5px;
+      border: 1px solid rgba(255,255,255,0.16); background: rgba(255,255,255,0.06); color: #fff;
+    }
+    #change-pass button.primary {
+      width: 100%; margin-top: 16px; font-size: 13px; font-weight: 700; padding: 10px;
+      border-radius: 5px; border: 1px solid #0284c7; background: #0284c7; color: #fff; cursor: pointer;
+    }
+    #change-pass .al-msg { min-height: 1.3em; margin-top: 10px; font-size: 12px; color: #e07070; }
+    #usr-resend { margin-top: 8px; }
+    .session-bar { display: flex; align-items: center; gap: 8px; margin-top: 8px; flex-wrap: wrap; }
+    .session-bar #hdr-user { font-size: 11px; color: #e2e8f0; }
+    .session-bar button { font-size: 11px; padding: 4px 8px; }
+    #vessel-panel { padding: 8px 16px; border-bottom: 1px solid #334155; font-size: 11px; }
+    #vessel-panel h2 { font-size: 12px; color: #38bdf8; margin-bottom: 6px; }
+    #vessel-list { display: flex; flex-direction: column; gap: 4px; max-height: 120px; overflow: auto; }
+    #vessel-list button { text-align: left; }
+    #vessel-empty { color: #94a3b8; }
+    #users-manager {
+      display: none; position: fixed; inset: 0; z-index: 4000; background: rgba(8,18,32,0.92);
+      align-items: center; justify-content: center; padding: 20px;
+    }
+    body.view-users #users-manager { display: flex; }
+    #users-manager .usr-card {
+      width: min(560px, 96vw); max-height: 90vh; overflow: auto; background: #1e293b;
+      border: 1px solid #334155; border-radius: 10px; padding: 18px;
+    }
+    #users-manager h1 { font-size: 16px; color: #38bdf8; margin-bottom: 10px; }
+    #users-manager h2 { font-size: 13px; margin: 12px 0 8px; }
+    #users-manager .usr-row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 8px; }
+    #users-manager label { display: flex; flex-direction: column; gap: 4px; font-size: 11px; color: #cbd5e1; }
+    #users-manager .usr-msg { min-height: 1.3em; margin-top: 8px; font-size: 12px; color: #a7f3d0; }
+    #users-manager .usr-msg.err { color: #e07070; }
+    #users-table { font-size: 12px; }
+    #users-table .usr-line { display: flex; justify-content: space-between; gap: 8px; padding: 6px 0; border-bottom: 1px solid #334155; }
+    body.role-client .toolbar, body.role-client .controls-grid, body.role-client .opt-panel,
+    body.role-client .io-bar, body.role-client #hdr-users { display: none !important; }
+    body.role-client .wp-card input, body.role-client .wp-card button, body.role-client .leg-badge {
+      pointer-events: none;
+    }
   </style>
 </head>
-<body>
+<body class="needs-login">
+
+<div id="analyst-login" aria-hidden="false">
+  <form class="al-card" id="al-form" autocomplete="on">
+    <h1>NavOptix</h1>
+    <p class="al-sub" id="al-sub">Sign in with your email and password.</p>
+    <label for="al-name" id="al-name-label" hidden>Person name</label>
+    <input id="al-name" name="person_name" type="text" maxlength="120" autocomplete="name" hidden>
+    <label for="al-user" id="al-user-label">Email</label>
+    <input id="al-user" name="username" type="text" maxlength="120" autocomplete="username" required>
+    <label for="al-pass">Password</label>
+    <input id="al-pass" name="password" type="password" maxlength="200" autocomplete="current-password" required>
+    <button type="submit" class="primary" id="al-submit">Sign in</button>
+    <div class="al-msg" id="al-msg"></div>
+  </form>
+</div>
+
+<div id="change-pass" aria-hidden="true">
+  <form class="al-card" id="cp-form" autocomplete="on">
+    <h1>NavOptix</h1>
+    <p class="al-sub">Change your password.</p>
+    <label for="cp-current">Current password</label>
+    <input id="cp-current" type="password" maxlength="200" autocomplete="current-password" required>
+    <label for="cp-new">New password</label>
+    <input id="cp-new" type="password" maxlength="200" autocomplete="new-password" required>
+    <label for="cp-confirm">Confirm new password</label>
+    <input id="cp-confirm" type="password" maxlength="200" autocomplete="new-password" required>
+    <button type="submit" class="primary">Save password</button>
+    <button type="button" id="cp-cancel" style="width:100%;margin-top:8px;">Cancel</button>
+    <div class="al-msg" id="cp-msg"></div>
+  </form>
+</div>
+
+<div id="users-manager" aria-hidden="true">
+  <div class="usr-card">
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
+      <h1>User logins</h1>
+      <button type="button" id="usr-close">Close</button>
+    </div>
+    <h2>Create a login</h2>
+    <div class="usr-row">
+      <label>Person name<input id="usr-name" type="text" maxlength="120" autocomplete="off"></label>
+      <label>Email ID<input id="usr-email" type="email" maxlength="120" autocomplete="off"></label>
+    </div>
+    <div class="usr-row">
+      <label>Access
+        <select id="usr-role">
+          <option value="analyst">Admin</option>
+          <option value="client">User</option>
+        </select>
+      </label>
+      <label id="usr-client-wrap">Linked client
+        <select id="usr-client"></select>
+      </label>
+    </div>
+    <button type="button" class="primary" id="usr-create">Create login</button>
+    <button type="button" id="usr-resend" hidden>Resend email</button>
+    <div class="usr-msg" id="usr-msg"></div>
+    <h2>Existing logins</h2>
+    <div id="users-table"><div id="users-empty">No logins yet.</div></div>
+  </div>
+</div>
 
 <div id="sidebar">
   <div class="header">
     <h1>OpenSeaMap Route &amp; Waypoint Editor</h1>
-    <p>Click near leg to insert &bull; Click sea to append &bull; Drag node &bull; Right-click to delete</p>
+    <p id="hdr-hint">Click near leg to insert &bull; Click sea to append &bull; Drag node &bull; Right-click to delete</p>
+    <div class="session-bar">
+      <span id="hdr-user"></span>
+      <button type="button" id="hdr-users">USERS</button>
+      <button type="button" id="hdr-password">Change password</button>
+      <button type="button" id="hdr-logout">Log out</button>
+    </div>
+  </div>
+
+  <div id="vessel-panel">
+    <h2>Vessels</h2>
+    <div id="vessel-list"></div>
+    <div id="vessel-empty" hidden>No vessels for this login.</div>
   </div>
 
   <div class="toolbar">
@@ -264,152 +354,6 @@
     <div id="current-status"><b>Ocean Surface Currents (kt)</b></div>
     <div class="legend-bar"></div>
     <div class="legend-labels"><span>0.0</span><span>0.5</span><span>1.0</span><span>1.8</span><span>2.5+</span></div>
-  </div>
-  <div id="wx-legend">
-    <div class="wx-leg-title">Weather overlays</div>
-    <div id="wx-legend-status">Idle</div>
-    <div class="wx-leg-row">Wave Hs (m)
-      <div class="wx-hs-bar"></div>
-      <div class="legend-labels"><span>0</span><span>1.5</span><span>3</span><span>4.5</span><span>6+</span></div>
-    </div>
-    <div class="wx-leg-row">Wind (kn)
-      <div class="wx-wind-bar"></div>
-      <div class="legend-labels"><span>0</span><span>10</span><span>20</span><span>30</span><span>40+</span></div>
-    </div>
-    <div class="wx-leg-row" style="color:#94a3b8">Swell ticks point toward swell travel. Wind glyphs point downwind.</div>
-  </div>
-  <div id="wx-twin-panel">
-    <h2>Ship digital twin</h2>
-    <div id="wx-twin-status">Enter vessel particulars, validate consumption, then run the twin.</div>
-    <h3>Vessel particulars</h3>
-    <div class="wx-grid">
-      <label>Vessel name
-        <input type="text" id="wx-name" value="Demo Vessel" />
-      </label>
-      <label>IMO
-        <input type="text" id="wx-imo" value="" placeholder="optional" />
-      </label>
-      <label>Vessel class
-        <select id="wx-class">
-          <option value="general">General cargo</option>
-          <option value="bulk">Bulk carrier</option>
-          <option value="tanker">Tanker</option>
-          <option value="container">Container</option>
-        </select>
-      </label>
-      <label>Condition
-        <select id="wx-load">
-          <option value="laden">Laden</option>
-          <option value="ballast">Ballast</option>
-        </select>
-      </label>
-      <label>LOA (m)
-        <input type="number" id="wx-loa" value="180" min="40" max="420" step="1" />
-      </label>
-      <label>LBP (m)
-        <input type="number" id="wx-lbp" value="172" min="35" max="400" step="1" />
-      </label>
-      <label>Beam (m)
-        <input type="number" id="wx-beam" value="28" min="8" max="70" step="0.5" />
-      </label>
-      <label>Draft (m)
-        <input type="number" id="wx-draft" value="11.5" min="2" max="25" step="0.1" />
-      </label>
-      <label>DWT (t)
-        <input type="number" id="wx-dwt" value="35000" min="2000" max="400000" step="500" />
-      </label>
-      <label>Displacement (t)
-        <input type="number" id="wx-disp" value="45000" min="3000" max="500000" step="100" />
-      </label>
-      <label>Cb
-        <input type="number" id="wx-cb" value="0.72" min="0.5" max="0.9" step="0.01" />
-      </label>
-      <label>Design speed (kn)
-        <input type="number" id="wx-vd" value="14" min="8" max="25" step="0.1" />
-      </label>
-      <label>MCR (kW)
-        <input type="number" id="wx-mcr" value="9480" min="500" max="80000" step="10" />
-      </label>
-      <label>SFOC (g/kWh)
-        <input type="number" id="wx-sfoc" value="175" min="140" max="230" step="1" />
-      </label>
-      <label>Prop. efficiency
-        <input type="number" id="wx-eta" value="0.68" min="0.45" max="0.8" step="0.01" />
-      </label>
-      <label>Service STW (kn)
-        <input type="number" id="wx-stw" value="14" min="1" max="30" step="0.5" />
-      </label>
-    </div>
-    <label>Departure UTC
-      <input type="datetime-local" id="wx-depart" />
-    </label>
-    <label>Report step (h)
-      <input type="number" id="wx-step" value="3" min="1" max="12" step="1" />
-    </label>
-    <div class="wx-grid" style="margin-bottom:6px;">
-      <button type="button" id="wx-btn-save">Save twin</button>
-      <button type="button" id="wx-btn-load">Load twin</button>
-    </div>
-    <h3>Validate consumption model</h3>
-    <div class="wx-grid" style="margin-bottom:6px;">
-      <button class="wx-go" type="button" id="wx-btn-validate">Validate model</button>
-      <button type="button" id="wx-btn-csv-template">CSV template</button>
-    </div>
-    <label>Observed FOC CSV (speed_kn,foc_mt_day,draft_m,hs_m)
-      <input type="file" id="wx-obs-file" accept=".csv,text/csv" />
-    </label>
-    <div class="wx-obs-row"><input type="number" id="wx-obs-v1" placeholder="Obs speed kn" step="0.1" /><input type="number" id="wx-obs-f1" placeholder="Obs FOC t/day" step="0.1" /></div>
-    <div class="wx-obs-row"><input type="number" id="wx-obs-v2" placeholder="Obs speed kn" step="0.1" /><input type="number" id="wx-obs-f2" placeholder="Obs FOC t/day" step="0.1" /></div>
-    <div class="wx-obs-row"><input type="number" id="wx-obs-v3" placeholder="Obs speed kn" step="0.1" /><input type="number" id="wx-obs-f3" placeholder="Obs FOC t/day" step="0.1" /></div>
-    <div id="wx-val-status">Not validated yet</div>
-    <div id="wx-val-wrap">
-      <table id="wx-val-table">
-        <thead><tr><th>kn</th><th>Pred</th><th>Class</th><th>Obs</th><th>Dev%</th></tr></thead>
-        <tbody id="wx-val-body"><tr><td colspan="5">Run validation</td></tr></tbody>
-      </table>
-    </div>
-    <div class="wx-grid" style="margin:8px 0 6px;">
-      <button class="wx-go" type="button" id="wx-btn-run">Build twin voyage</button>
-      <button type="button" id="wx-btn-play">Play</button>
-      <button type="button" id="wx-btn-pause">Pause</button>
-      <label>Playback
-        <select id="wx-play-speed">
-          <option value="20">20x</option>
-          <option value="60" selected>60x</option>
-          <option value="180">180x</option>
-          <option value="600">600x</option>
-        </select>
-      </label>
-    </div>
-    <label>Timeline
-      <input type="range" id="wx-scrub" min="0" max="1000" value="0" />
-    </label>
-    <h3>Route animations</h3>
-    <p class="wx-avi-note">Download AVI files for the selected route. Wave/swell is a combined-wave chart with height colors, wind barbs, and pressure contours. Currents are shown en route. Both show ship heading and speed after weather.</p>
-    <div class="wx-grid" style="margin-bottom:6px;">
-      <button type="button" id="wx-btn-avi-waves">Wave/swell AVI</button>
-      <button type="button" id="wx-btn-avi-currents">Currents AVI</button>
-    </div>
-    <div id="wx-hud">
-      <div><b>Time</b> <span id="wx-h-time">—</span></div>
-      <div><b>ETA</b> <span id="wx-h-eta">—</span></div>
-      <div><b>Lat</b> <span id="wx-h-lat">—</span></div>
-      <div><b>Lon</b> <span id="wx-h-lon">—</span></div>
-      <div><b>STW</b> <span id="wx-h-stw">—</span></div>
-      <div><b>SOG</b> <span id="wx-h-sog">—</span></div>
-      <div><b>Hdg</b> <span id="wx-h-hdg">—</span></div>
-      <div><b>Fuel</b> <span id="wx-h-fuel">—</span></div>
-      <div><b>Wind</b> <span id="wx-h-wind">—</span></div>
-      <div><b>Hs</b> <span id="wx-h-hs">—</span></div>
-      <div><b>Swell</b> <span id="wx-h-swell">—</span></div>
-      <div><b>Current</b> <span id="wx-h-cur">—</span></div>
-    </div>
-    <div id="wx-report-wrap">
-      <table id="wx-report">
-        <thead><tr><th>UTC</th><th>Hs</th><th>Swell</th><th>Wind</th><th>Cur</th><th>SOG</th></tr></thead>
-        <tbody id="wx-report-body"><tr><td colspan="6">No reports yet</td></tr></tbody>
-      </table>
-    </div>
   </div>
 </div>
 
@@ -768,6 +712,7 @@
   ).addTo(map);
 
   function applySelectedPorts() {
+    if (window.EcdisAccess && !EcdisAccess.canEdit()) return;
     const idxA = parseInt(document.getElementById('port-a').value, 10) || 0;
     const idxB = parseInt(document.getElementById('port-b').value, 10) || 0;
     const pA = PORTS[idxA];
@@ -807,6 +752,7 @@
   renderHazards();
 
   function handleHazardGeoJson(event) {
+    if (window.EcdisAccess && !EcdisAccess.canEdit()) { event.target.value = ''; return; }
     const file = event.target.files[0];
     if (!file) return;
     const reader = new FileReader();
@@ -2263,6 +2209,7 @@
   }
 
   function applyGlobalSpeed(val) {
+    if (window.EcdisAccess && !EcdisAccess.canEdit()) return;
     const num = parseFloat(val) || 14;
     waypoints.forEach(function(wp) { wp.speed = num; });
     renderAll();
@@ -2637,6 +2584,7 @@
   }
 
   async function runOptimalRouting() {
+    if (window.EcdisAccess && !EcdisAccess.canEdit()) return;
     if (waypoints.length < 2) {
       applySelectedPorts();
     }
@@ -2718,6 +2666,7 @@
   }
 
   function runMultiStopAndLegOpt() {
+    if (window.EcdisAccess && !EcdisAccess.canEdit()) return;
     if (waypoints.length < 2) {
       document.getElementById('opt-status').textContent = 'Add waypoints first to run 2-opt & leg-mode selection.';
       return;
@@ -2738,6 +2687,7 @@
   }
 
   function undo() {
+    if (window.EcdisAccess && !EcdisAccess.canEdit()) return;
     if (historyStack.length === 0) return;
     redoStack.push(JSON.stringify(waypoints));
     waypoints = JSON.parse(historyStack.pop());
@@ -2746,6 +2696,7 @@
   }
 
   function redo() {
+    if (window.EcdisAccess && !EcdisAccess.canEdit()) return;
     if (redoStack.length === 0) return;
     historyStack.push(JSON.stringify(waypoints));
     waypoints = JSON.parse(redoStack.pop());
@@ -2810,6 +2761,7 @@
   }
 
   map.on('click', function(e) {
+    if (window.EcdisAccess && !EcdisAccess.canEdit()) return;
     if (activeDragIndex !== null) return;
     saveSnapshot();
     hoverPreviewLayer.clearLayers();
@@ -2847,6 +2799,7 @@
   });
 
   map.on('mousemove', function(e) {
+    if (window.EcdisAccess && !EcdisAccess.canEdit()) return;
     if (activeDragIndex !== null) {
       hoverPreviewLayer.clearLayers();
       waypoints[activeDragIndex].lat = e.latlng.lat;
@@ -2893,18 +2846,21 @@
   });
 
   function deleteWaypoint(index) {
+    if (window.EcdisAccess && !EcdisAccess.canEdit()) return;
     saveSnapshot();
     waypoints.splice(index, 1);
     renderAll();
   }
 
   function toggleLegMode(index) {
+    if (window.EcdisAccess && !EcdisAccess.canEdit()) return;
     saveSnapshot();
     waypoints[index].legType = waypoints[index].legType === 'RL' ? 'GC' : 'RL';
     renderAll();
   }
 
   function applyGlobalXTE(val) {
+    if (window.EcdisAccess && !EcdisAccess.canEdit()) return;
     const num = parseFloat(val) || 0;
     saveSnapshot();
     waypoints.forEach(function(wp) { wp.xtePort = num; wp.xteStbd = num; });
@@ -2912,6 +2868,7 @@
   }
 
   function clearRoute() {
+    if (window.EcdisAccess && !EcdisAccess.canEdit()) return;
     if (waypoints.length === 0) return;
     saveSnapshot();
     waypoints = [];
@@ -3026,13 +2983,14 @@
           iconAnchor: [18, -6]
         });
         const badgeMarker = L.marker(leg.midLatLng, { icon: badgeIcon }).addTo(labelLayer);
-        badgeMarker.on('click', function(e) { L.DomEvent.stopPropagation(e); toggleLegMode(idx + 1); });
+        badgeMarker.on('click', function(e) { L.DomEvent.stopPropagation(e); if (window.EcdisAccess && !EcdisAccess.canEdit()) return; toggleLegMode(idx + 1); });
 
         const ghost = L.circleMarker(leg.midLatLng, {
           radius: 5, color: '#38bdf8', fillColor: '#ffffff', fillOpacity: 0.9, weight: 1.5
         }).addTo(handlesLayer);
 
         ghost.on('mousedown', function(e) {
+          if (window.EcdisAccess && !EcdisAccess.canEdit()) return;
           L.DomEvent.stopPropagation(e);
           saveSnapshot();
           const newIdx = idx + 1;
@@ -3065,6 +3023,7 @@
       marker.bindTooltip(wp.name, { direction: 'top', offset: [0, -6] });
 
       marker.on('mousedown', function(e) {
+        if (window.EcdisAccess && !EcdisAccess.canEdit()) return;
         if (e.originalEvent.button !== 0) return;
         L.DomEvent.stopPropagation(e);
         saveSnapshot();
@@ -3075,6 +3034,7 @@
 
       marker.on('contextmenu', function(e) {
         L.DomEvent.stopPropagation(e);
+        if (window.EcdisAccess && !EcdisAccess.canEdit()) return;
         deleteWaypoint(idx);
       });
     });
@@ -3091,6 +3051,7 @@
   function renderSidebar() {
     const list = document.getElementById('wp-list');
     const vesselSpeed = parseFloat(document.getElementById('vessel-speed').value) || 14;
+    const readOnly = window.EcdisAccess && !EcdisAccess.canEdit();
     list.innerHTML = '';
 
     waypoints.forEach(function(wp, idx) {
@@ -3106,33 +3067,51 @@
         const xteClear = isXteClearOfLand(waypoints[idx - 1], wp, maxXte);
         const warnTag = xteClear ? '' : '<span class="xte-warn">&#9888; XTE Hazard</span>';
 
-        legHtml =
-          '<div class="leg-info">' +
-            '<span>Leg ' + idx + ': <b>' + leg.distNM.toFixed(1) + ' NM</b> &bull; SOG <b>' + curCost.groundSpeed.toFixed(1) + 'kt</b> (' + curCost.timeHours.toFixed(1) + 'h)</span>' +
-            '<span class="leg-badge ' + wp.legType + '" onclick="toggleLegMode(' + idx + ')">' + (wp.legType === 'RL' ? 'Rhumb' : 'GC') + '</span>' +
-          '</div>' +
-          '<div style="display:flex; justify-content:space-between; align-items:center; gap:4px; margin-top:5px; font-size:11px; color:#94a3b8; flex-wrap:wrap;">' +
-            '<label>Spd(kn): <input type="number" step="0.5" min="1" max="45" value="' + legPlanSpeed.toFixed(1) + '" style="width:48px;" onchange="updateWpField(' + idx + ', \'speed\', parseFloat(this.value)||vesselSpeed)"></label>' +
-            '<label>XTE P: <input type="number" step="0.1" min="0" value="' + wp.xtePort + '" style="width:46px;" onchange="updateWpField(' + idx + ', \'xtePort\', parseFloat(this.value)||0)"></label>' +
-            '<label>XTE S: <input type="number" step="0.1" min="0" value="' + wp.xteStbd + '" style="width:46px;" onchange="updateWpField(' + idx + ', \'xteStbd\', parseFloat(this.value)||0)"></label>' +
-            warnTag +
-          '</div>';
+        if (readOnly) {
+          legHtml =
+            '<div class="leg-info">' +
+              '<span>Leg ' + idx + ': <b>' + leg.distNM.toFixed(1) + ' NM</b> &bull; SOG <b>' + curCost.groundSpeed.toFixed(1) + 'kt</b> (' + curCost.timeHours.toFixed(1) + 'h)</span>' +
+              '<span class="leg-badge ' + wp.legType + '">' + (wp.legType === 'RL' ? 'Rhumb' : 'GC') + '</span>' +
+            '</div>' +
+            '<div style="margin-top:5px; font-size:11px; color:#94a3b8;">Spd ' + legPlanSpeed.toFixed(1) + ' kn &bull; XTE ' + wp.xtePort + ' / ' + wp.xteStbd + ' NM ' + warnTag + '</div>';
+        } else {
+          legHtml =
+            '<div class="leg-info">' +
+              '<span>Leg ' + idx + ': <b>' + leg.distNM.toFixed(1) + ' NM</b> &bull; SOG <b>' + curCost.groundSpeed.toFixed(1) + 'kt</b> (' + curCost.timeHours.toFixed(1) + 'h)</span>' +
+              '<span class="leg-badge ' + wp.legType + '" onclick="toggleLegMode(' + idx + ')">' + (wp.legType === 'RL' ? 'Rhumb' : 'GC') + '</span>' +
+            '</div>' +
+            '<div style="display:flex; justify-content:space-between; align-items:center; gap:4px; margin-top:5px; font-size:11px; color:#94a3b8; flex-wrap:wrap;">' +
+              '<label>Spd(kn): <input type="number" step="0.5" min="1" max="45" value="' + legPlanSpeed.toFixed(1) + '" style="width:48px;" onchange="updateWpField(' + idx + ', \'speed\', parseFloat(this.value)||vesselSpeed)"></label>' +
+              '<label>XTE P: <input type="number" step="0.1" min="0" value="' + wp.xtePort + '" style="width:46px;" onchange="updateWpField(' + idx + ', \'xtePort\', parseFloat(this.value)||0)"></label>' +
+              '<label>XTE S: <input type="number" step="0.1" min="0" value="' + wp.xteStbd + '" style="width:46px;" onchange="updateWpField(' + idx + ', \'xteStbd\', parseFloat(this.value)||0)"></label>' +
+              warnTag +
+            '</div>';
+        }
       }
 
-      card.innerHTML =
-        '<div class="wp-card-top">' +
-          '<input type="text" value="' + wp.name + '" onchange="updateWpField(' + idx + ', \'name\', this.value)" />' +
-          '<button onclick="deleteWaypoint(' + idx + ')" style="color:#fca5a5; padding:2px 6px;">&#10005;</button>' +
-        '</div>' +
-        '<div style="display:flex; gap:6px;">' +
-          '<input type="number" step="0.0001" value="' + wp.lat.toFixed(5) + '" style="width:50%;" onchange="updateWpField(' + idx + ', \'lat\', parseFloat(this.value))" />' +
-          '<input type="number" step="0.0001" value="' + wp.lng.toFixed(5) + '" style="width:50%;" onchange="updateWpField(' + idx + ', \'lng\', parseFloat(this.value))" />' +
-        '</div>' + legHtml;
+      if (readOnly) {
+        card.innerHTML =
+          '<div class="wp-card-top"><b>' + wp.name + '</b></div>' +
+          '<div style="display:flex; gap:6px; color:#94a3b8;">' +
+            '<span>' + wp.lat.toFixed(5) + '</span><span>' + wp.lng.toFixed(5) + '</span>' +
+          '</div>' + legHtml;
+      } else {
+        card.innerHTML =
+          '<div class="wp-card-top">' +
+            '<input type="text" value="' + wp.name + '" onchange="updateWpField(' + idx + ', \'name\', this.value)" />' +
+            '<button onclick="deleteWaypoint(' + idx + ')" style="color:#fca5a5; padding:2px 6px;">&#10005;</button>' +
+          '</div>' +
+          '<div style="display:flex; gap:6px;">' +
+            '<input type="number" step="0.0001" value="' + wp.lat.toFixed(5) + '" style="width:50%;" onchange="updateWpField(' + idx + ', \'lat\', parseFloat(this.value))" />' +
+            '<input type="number" step="0.0001" value="' + wp.lng.toFixed(5) + '" style="width:50%;" onchange="updateWpField(' + idx + ', \'lng\', parseFloat(this.value))" />' +
+          '</div>' + legHtml;
+      }
       list.appendChild(card);
     });
   }
 
   function updateWpField(idx, field, val) {
+    if (window.EcdisAccess && !EcdisAccess.canEdit()) return;
     if (typeof val === 'number' && isNaN(val)) return;
     saveSnapshot();
     waypoints[idx][field] = val;
@@ -3188,6 +3167,7 @@
   }
 
   function handleFileImport(event) {
+    if (window.EcdisAccess && !EcdisAccess.canEdit()) { event.target.value = ''; return; }
     const file = event.target.files[0];
     if (!file) return;
     const ext = file.name.split('.').pop().toLowerCase();
@@ -3300,1908 +3280,613 @@
     reader.readAsText(file);
   }
 
-  // ============================================================
-  // Weather overlays + ship digital twin (additive; does not
-  // alter existing routing, current particles, or stats).
-  // ============================================================
-  (function wxTwinInit() {
-    const WX_MARINE = 'https://marine-api.open-meteo.com/v1/marine';
-    const WX_FORECAST = 'https://api.open-meteo.com/v1/forecast';
-    const wxWaveLayer = L.layerGroup();
-    const wxSwellLayer = L.layerGroup();
-    const wxWindLayer = L.layerGroup();
-    const wxRouteLayer = L.layerGroup();
-    const wxShipLayer = L.layerGroup().addTo(map);
-
-    let wxGrid = null;
-    let wxFetchTimer = null;
-    let wxGridBusy = false;
-    let wxRouteWx = [];
-    let wxTimeline = [];
-    let wxPlayIdx = 0;
-    let wxPlaying = false;
-    let wxPlayTimer = null;
-    let wxShipMarker = null;
-    let wxHourlyCache = {};
-    let wxAviField = null;
-    let wxAviFrameCache = null;
-
-    const CLASS_PRESET = {
-      general: { loa: 180, lbp: 172, beam: 28, dwt: 35000, disp: 45000, draft: 11.5, cb: 0.72, vd: 14, mcr: 9480, sfoc: 175, eta: 0.68, refFoc14: 44 },
-      bulk: { loa: 225, lbp: 217, beam: 32, dwt: 75000, disp: 90000, draft: 14.2, cb: 0.82, vd: 14, mcr: 12200, sfoc: 172, eta: 0.70, refFoc14: 54 },
-      tanker: { loa: 250, lbp: 240, beam: 44, dwt: 110000, disp: 130000, draft: 15.0, cb: 0.83, vd: 14.5, mcr: 15800, sfoc: 170, eta: 0.70, refFoc14: 66 },
-      container: { loa: 300, lbp: 286, beam: 40, dwt: 80000, disp: 105000, draft: 13.5, cb: 0.66, vd: 19, mcr: 36000, sfoc: 168, eta: 0.69, refFoc14: 63 }
-    };
-    const WX_STORE_KEY = 'navoptix_wx_twin_v1';
-    let wxObsCsv = [];
-    let wxValidated = false;
-    let wxLastDwt = 35000;
-
-    function wxStatus(msg) {
-      const a = document.getElementById('wx-twin-status');
-      const b = document.getElementById('wx-legend-status');
-      if (a) a.textContent = msg;
-      if (b) b.textContent = msg;
-    }
-
-    function wxNum(v) {
-      return (v === null || v === undefined || v === '') ? null : Number(v);
-    }
-
-    function wxNormLng(lng) {
-      return ((((lng + 180) % 360) + 360) % 360) - 180;
-    }
-
-    function wxHaversineNm(lat1, lng1, lat2, lng2) {
-      const r = Math.PI / 180;
-      const a = Math.sin((lat2 - lat1) * r / 2) ** 2 +
-        Math.cos(lat1 * r) * Math.cos(lat2 * r) * Math.sin((lng2 - lng1) * r / 2) ** 2;
-      return 3440.065 * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
-    }
-
-    function wxBearing(lat1, lng1, lat2, lng2) {
-      const r = Math.PI / 180;
-      const y = Math.sin((lng2 - lng1) * r) * Math.cos(lat2 * r);
-      const x = Math.cos(lat1 * r) * Math.sin(lat2 * r) -
-        Math.sin(lat1 * r) * Math.cos(lat2 * r) * Math.cos((lng2 - lng1) * r);
-      return (Math.atan2(y, x) * 180 / Math.PI + 360) % 360;
-    }
-
-    function wxHsColor(hs) {
-      if (hs == null) return '#64748b';
-      if (hs < 1) return '#22c55e';
-      if (hs < 2) return '#84cc16';
-      if (hs < 3) return '#eab308';
-      if (hs < 4.5) return '#f97316';
-      if (hs < 6) return '#ef4444';
-      return '#7f1d1d';
-    }
-
-    function wxWindColor(kt) {
-      if (kt == null) return '#64748b';
-      if (kt < 10) return '#38bdf8';
-      if (kt < 20) return '#818cf8';
-      if (kt < 30) return '#c084fc';
-      return '#f472b6';
-    }
-
-    function wxDest(lat, lng, distNm, brgDeg) {
-      const p = turf.destination(turf.point([lng, lat]), distNm, brgDeg, { units: 'nauticalmiles' });
-      return { lat: p.geometry.coordinates[1], lng: p.geometry.coordinates[0] };
-    }
-
-    async function wxFetchJson(url) {
-      const res = await fetch(url);
-      if (!res.ok) throw new Error('HTTP ' + res.status);
-      return res.json();
-    }
-
-    function wxAsList(data) {
-      return Array.isArray(data) ? data : [data];
-    }
-
-    function wxChunk(arr, n) {
-      const out = [];
-      for (let i = 0; i < arr.length; i += n) out.push(arr.slice(i, i + n));
-      return out;
-    }
-
-    function wxOverlaysActive() {
-      return map.hasLayer(wxWaveLayer) || map.hasLayer(wxSwellLayer) ||
-        map.hasLayer(wxWindLayer) || map.hasLayer(wxRouteLayer);
-    }
-
-    async function wxBuildGrid() {
-      if (wxGridBusy) return;
-      wxGridBusy = true;
-      wxStatus('Loading wave / swell / wind / current grid…');
-      const bounds = map.getBounds();
-      const s = Math.max(-75, bounds.getSouth());
-      const n = Math.min(75, bounds.getNorth());
-      const w = bounds.getWest();
-      const e = bounds.getEast();
-      const rows = 6;
-      const cols = 8;
-      const coords = [];
-      for (let r = 0; r < rows; r++) {
-        const lat = s + ((n - s) * r) / (rows - 1);
-        for (let c = 0; c < cols; c++) {
-          const rawLng = w + ((e - w) * c) / (cols - 1);
-          coords.push({ r: r, c: c, lat: lat, lng: wxNormLng(rawLng) });
-        }
+  const EcdisAccess = (function() {
+    const STORE_KEY = 'navoptix_ecdis_logins';
+    const SESSION_KEY = 'navoptix_ecdis_session';
+    const LOCK_KEY = 'navoptix_ecdis_lockout';
+    const MAX_FAILS = 5;
+    const CLIENTS = [
+      { id: 'ocean_line', name: 'Ocean Line' },
+      { id: 'coastal_bulk', name: 'Coastal Bulk' }
+    ];
+    const VESSELS = [
+      {
+        id: 'mv_arabian_star', name: 'MV Arabian Star', client_id: 'ocean_line',
+        route_name: 'Mangalore_Kochi',
+        waypoints: [
+          { id: 'as1', name: 'New Mangalore', lat: 12.9250, lng: 74.8050, legType: 'RL', xtePort: 0.5, xteStbd: 0.5, speed: 14 },
+          { id: 'as2', name: 'Kochi', lat: 9.9670, lng: 76.2670, legType: 'RL', xtePort: 0.5, xteStbd: 0.5, speed: 14 }
+        ]
+      },
+      {
+        id: 'mv_malabar_wind', name: 'MV Malabar Wind', client_id: 'ocean_line',
+        route_name: 'Mumbai_Colombo',
+        waypoints: [
+          { id: 'mw1', name: 'Mumbai', lat: 18.9400, lng: 72.8350, legType: 'GC', xtePort: 0.5, xteStbd: 0.5, speed: 13 },
+          { id: 'mw2', name: 'Colombo', lat: 6.9497, lng: 79.8428, legType: 'GC', xtePort: 0.5, xteStbd: 0.5, speed: 13 }
+        ]
+      },
+      {
+        id: 'mv_bengal_trader', name: 'MV Bengal Trader', client_id: 'coastal_bulk',
+        route_name: 'Chennai_Vizag',
+        waypoints: [
+          { id: 'bt1', name: 'Chennai', lat: 13.0827, lng: 80.2707, legType: 'RL', xtePort: 0.5, xteStbd: 0.5, speed: 12 },
+          { id: 'bt2', name: 'Visakhapatnam', lat: 17.6868, lng: 83.2185, legType: 'RL', xtePort: 0.5, xteStbd: 0.5, speed: 12 }
+        ]
       }
+    ];
 
-      const cells = Array.from({ length: rows }, function() {
-        return Array.from({ length: cols }, function() { return null; });
-      });
-      let water = 0;
+    let current = null;
+    let setupMode = false;
+    let pendingInvite = null;
+    const INVITE_API = (window.location.protocol === 'file:' || window.location.port !== '8000')
+      ? 'http://localhost:8000'
+      : '';
+
+    function canEdit() {
+      return !!(current && current.role === 'analyst');
+    }
+    function isUser() {
+      return !!(current && current.role === 'client');
+    }
+    function roleLabel(role) {
+      return role === 'analyst' ? 'admin' : 'user';
+    }
+    function showLogin(on) {
+      document.body.classList.toggle('needs-login', !!on);
+      const el = document.getElementById('analyst-login');
+      if (el) el.setAttribute('aria-hidden', on ? 'false' : 'true');
+    }
+    function setMsg(text) {
+      const msg = document.getElementById('al-msg');
+      if (msg) msg.textContent = text || '';
+    }
+    function readStore() {
       try {
-        const chunks = wxChunk(coords, 12);
-        for (let i = 0; i < chunks.length; i++) {
-          const ch = chunks[i];
-          const lats = ch.map(function(p) { return p.lat.toFixed(2); }).join(',');
-          const lngs = ch.map(function(p) { return p.lng.toFixed(2); }).join(',');
-          const marineUrl = WX_MARINE + '?latitude=' + lats + '&longitude=' + lngs +
-            '&current=wave_height,wave_direction,wave_period,swell_wave_height,swell_wave_direction,swell_wave_period,ocean_current_velocity,ocean_current_direction' +
-            '&velocity_unit=kn';
-          const windUrl = WX_FORECAST + '?latitude=' + lats + '&longitude=' + lngs +
-            '&current=wind_speed_10m,wind_direction_10m&wind_speed_unit=kn';
-          const pair = await Promise.all([wxFetchJson(marineUrl), wxFetchJson(windUrl)]);
-          const marineItems = wxAsList(pair[0]);
-          const windItems = wxAsList(pair[1]);
-          ch.forEach(function(meta, idx) {
-            const m = marineItems[idx] && marineItems[idx].current ? marineItems[idx].current : null;
-            const wcur = windItems[idx] && windItems[idx].current ? windItems[idx].current : null;
-            if (!m && !wcur) return;
-            const cell = {
-              lat: meta.lat,
-              lng: meta.lng,
-              hs: m ? wxNum(m.wave_height) : null,
-              waveDir: m ? wxNum(m.wave_direction) : null,
-              wavePeriod: m ? wxNum(m.wave_period) : null,
-              swellHs: m ? wxNum(m.swell_wave_height) : null,
-              swellDir: m ? wxNum(m.swell_wave_direction) : null,
-              swellPeriod: m ? wxNum(m.swell_wave_period) : null,
-              currentKt: m ? wxNum(m.ocean_current_velocity) : null,
-              currentDir: m ? wxNum(m.ocean_current_direction) : null,
-              windKt: wcur ? wxNum(wcur.wind_speed_10m) : null,
-              windDir: wcur ? wxNum(wcur.wind_direction_10m) : null
-            };
-            if (cell.hs != null || cell.windKt != null || cell.currentKt != null) water++;
-            cells[meta.r][meta.c] = cell;
-          });
-        }
-        wxGrid = { rows: rows, cols: cols, s: s, n: n, w: w, e: e, cells: cells };
-        wxRenderOverlays();
-        wxStatus('Weather grid ready · ' + water + ' water pts');
-        document.getElementById('wx-legend').style.display = wxOverlaysActive() ? 'block' : 'none';
+        const raw = localStorage.getItem(STORE_KEY);
+        if (!raw) return { users: [] };
+        const parsed = JSON.parse(raw);
+        if (!parsed || !Array.isArray(parsed.users)) throw new Error('bad store');
+        return parsed;
       } catch (err) {
-        console.warn('Weather grid error', err);
-        wxStatus('Weather API busy or offline — pan to retry');
-      }
-      wxGridBusy = false;
-    }
-
-    function wxSample(lat, lng) {
-      if (!wxGrid) return null;
-      if (lat < wxGrid.s || lat > wxGrid.n) return null;
-      let nLng = lng;
-      while (nLng < wxGrid.w) nLng += 360;
-      while (nLng > wxGrid.e) nLng -= 360;
-      if (nLng < wxGrid.w || nLng > wxGrid.e) return null;
-      const fy = ((lat - wxGrid.s) / (wxGrid.n - wxGrid.s)) * (wxGrid.rows - 1);
-      const fx = ((nLng - wxGrid.w) / (wxGrid.e - wxGrid.w)) * (wxGrid.cols - 1);
-      const r = Math.max(0, Math.min(wxGrid.rows - 1, Math.round(fy)));
-      const c = Math.max(0, Math.min(wxGrid.cols - 1, Math.round(fx)));
-      return wxGrid.cells[r][c];
-    }
-
-    function wxClearOverlay(layer) {
-      layer.clearLayers();
-    }
-
-    function wxRenderOverlays() {
-      wxClearOverlay(wxWaveLayer);
-      wxClearOverlay(wxSwellLayer);
-      wxClearOverlay(wxWindLayer);
-      if (!wxGrid) return;
-      for (let r = 0; r < wxGrid.rows; r++) {
-        for (let c = 0; c < wxGrid.cols; c++) {
-          const cell = wxGrid.cells[r][c];
-          if (!cell) continue;
-          if (cell.hs != null) {
-            L.circleMarker([cell.lat, cell.lng], {
-              radius: 7 + Math.min(10, cell.hs * 1.6),
-              color: wxHsColor(cell.hs),
-              weight: 1,
-              fillColor: wxHsColor(cell.hs),
-              fillOpacity: 0.45,
-              interactive: true
-            }).bindTooltip(
-              'Hs ' + cell.hs.toFixed(1) + ' m' +
-              (cell.wavePeriod != null ? ' · T ' + cell.wavePeriod.toFixed(1) + ' s' : '') +
-              (cell.waveDir != null ? ' · ' + Math.round(cell.waveDir) + '°' : ''),
-              { direction: 'top' }
-            ).addTo(wxWaveLayer);
-          }
-          if (cell.swellHs != null && cell.swellDir != null) {
-            const tip = wxDest(cell.lat, cell.lng, 8 + cell.swellHs * 4, cell.swellDir);
-            L.polyline([[cell.lat, cell.lng], [tip.lat, tip.lng]], {
-              color: '#67e8f9', weight: 2, opacity: 0.9
-            }).addTo(wxSwellLayer);
-            L.circleMarker([cell.lat, cell.lng], {
-              radius: 3, color: '#67e8f9', fillColor: '#67e8f9', fillOpacity: 0.9, weight: 1
-            }).bindTooltip(
-              'Swell ' + cell.swellHs.toFixed(1) + ' m · ' + Math.round(cell.swellDir) + '°' +
-              (cell.swellPeriod != null ? ' · T ' + cell.swellPeriod.toFixed(1) + ' s' : ''),
-              { direction: 'top' }
-            ).addTo(wxSwellLayer);
-          }
-          if (cell.windKt != null && cell.windDir != null) {
-            const downwind = (cell.windDir + 180) % 360;
-            const tip = wxDest(cell.lat, cell.lng, 6 + cell.windKt * 0.35, downwind);
-            L.polyline([[cell.lat, cell.lng], [tip.lat, tip.lng]], {
-              color: wxWindColor(cell.windKt), weight: 2, opacity: 0.95
-            }).addTo(wxWindLayer);
-            L.circleMarker([tip.lat, tip.lng], {
-              radius: 2.4, color: wxWindColor(cell.windKt), fillOpacity: 1, fillColor: wxWindColor(cell.windKt), weight: 1
-            }).bindTooltip(
-              'Wind ' + cell.windKt.toFixed(0) + ' kn from ' + Math.round(cell.windDir) + '°',
-              { direction: 'top' }
-            ).addTo(wxWindLayer);
-          }
-        }
-      }
-      wxRenderRouteWeather();
-    }
-
-    function wxEnsureRoute() {
-      if (waypoints.length < 2) applySelectedPorts();
-      return waypoints.length >= 2;
-    }
-
-    function wxRoutePoints(stepNm) {
-      const pts = [];
-      if (waypoints.length < 2) return pts;
-      pts.push({ lat: waypoints[0].lat, lng: waypoints[0].lng, nm: 0 });
-      let acc = 0;
-      for (let i = 0; i < waypoints.length - 1; i++) {
-        const a = waypoints[i], b = waypoints[i + 1];
-        const dist = wxHaversineNm(a.lat, a.lng, b.lat, b.lng);
-        const n = Math.max(1, Math.round(dist / stepNm));
-        for (let k = 1; k <= n; k++) {
-          const t = k / n;
-          acc += dist / n;
-          pts.push({
-            lat: a.lat + (b.lat - a.lat) * t,
-            lng: a.lng + (b.lng - a.lng) * t,
-            nm: acc
-          });
-        }
-      }
-      return pts;
-    }
-
-    function wxRenderRouteWeather() {
-      wxClearOverlay(wxRouteLayer);
-      if (!map.hasLayer(wxRouteLayer) && wxRouteWx.length === 0) return;
-      const src = wxRouteWx.length ? wxRouteWx : wxRoutePoints(80).map(function(p) {
-        const s = wxSample(p.lat, p.lng) || {};
-        return Object.assign({ lat: p.lat, lng: p.lng }, s);
-      });
-      src.forEach(function(p) {
-        const hs = p.hs != null ? p.hs.toFixed(1) + 'm' : '—';
-        const wind = p.windKt != null ? Math.round(p.windKt) + 'kn' : '—';
-        L.marker([p.lat, p.lng], {
-          icon: L.divIcon({
-            className: 'wx-route-wx-label',
-            html: 'Hs ' + hs + ' · ' + wind,
-            iconSize: [92, 18],
-            iconAnchor: [46, 9]
-          }),
-          interactive: false
-        }).addTo(wxRouteLayer);
-      });
-    }
-
-    function wxCacheKey(lat, lng) {
-      return lat.toFixed(2) + ',' + lng.toFixed(2);
-    }
-
-    async function wxLoadHourly(lat, lng) {
-      const key = wxCacheKey(lat, lng);
-      if (wxHourlyCache[key]) return wxHourlyCache[key];
-      const marineUrl = WX_MARINE + '?latitude=' + lat.toFixed(3) + '&longitude=' + lng.toFixed(3) +
-        '&hourly=wave_height,wave_direction,wave_period,swell_wave_height,swell_wave_direction,swell_wave_period,ocean_current_velocity,ocean_current_direction' +
-        '&forecast_days=8&velocity_unit=kn';
-      const windUrl = WX_FORECAST + '?latitude=' + lat.toFixed(3) + '&longitude=' + lng.toFixed(3) +
-        '&hourly=wind_speed_10m,wind_direction_10m&wind_speed_unit=kn&forecast_days=8';
-      const pair = await Promise.all([wxFetchJson(marineUrl), wxFetchJson(windUrl)]);
-      const rec = { marine: pair[0], wind: pair[1] };
-      wxHourlyCache[key] = rec;
-      return rec;
-    }
-
-    function wxHourIndex(times, iso) {
-      if (!times || !times.length) return 0;
-      const t = new Date(iso).getTime();
-      let best = 0;
-      let bestD = Infinity;
-      for (let i = 0; i < times.length; i++) {
-        const d = Math.abs(new Date(times[i] + 'Z').getTime() - t);
-        if (d < bestD) { bestD = d; best = i; }
-      }
-      return best;
-    }
-
-    function wxFromHourly(rec, iso) {
-      const mh = rec.marine && rec.marine.hourly ? rec.marine.hourly : null;
-      const wh = rec.wind && rec.wind.hourly ? rec.wind.hourly : null;
-      const mi = mh ? wxHourIndex(mh.time, iso) : 0;
-      const wi = wh ? wxHourIndex(wh.time, iso) : 0;
-      return {
-        hs: mh ? wxNum(mh.wave_height[mi]) : null,
-        waveDir: mh ? wxNum(mh.wave_direction[mi]) : null,
-        wavePeriod: mh ? wxNum(mh.wave_period[mi]) : null,
-        swellHs: mh ? wxNum(mh.swell_wave_height[mi]) : null,
-        swellDir: mh ? wxNum(mh.swell_wave_direction[mi]) : null,
-        swellPeriod: mh ? wxNum(mh.swell_wave_period[mi]) : null,
-        currentKt: mh ? wxNum(mh.ocean_current_velocity[mi]) : null,
-        currentDir: mh ? wxNum(mh.ocean_current_direction[mi]) : null,
-        windKt: wh ? wxNum(wh.wind_speed_10m[wi]) : null,
-        windDir: wh ? wxNum(wh.wind_direction_10m[wi]) : null
-      };
-    }
-
-    function wxCurrentUV(kt, dir) {
-      if (kt == null || dir == null) return { u: 0, v: 0 };
-      const rad = dir * Math.PI / 180;
-      return { u: kt * Math.sin(rad), v: kt * Math.cos(rad) };
-    }
-
-    function wxAlongCurrent(heading, currentKt, currentDir) {
-      const uv = wxCurrentUV(currentKt, currentDir);
-      const rad = heading * Math.PI / 180;
-      return uv.u * Math.sin(rad) + uv.v * Math.cos(rad);
-    }
-
-    function wxHeadWind(heading, windKt, windDir) {
-      if (windKt == null || windDir == null) return 0;
-      const from = windDir;
-      const rel = Math.abs(((from - heading + 540) % 360) - 180);
-      return windKt * Math.cos(rel * Math.PI / 180);
-    }
-
-    function wxReadParticulars() {
-      const num = function(id, fallback) {
-        const v = parseFloat(document.getElementById(id).value);
-        return isNaN(v) ? fallback : v;
-      };
-      return {
-        name: (document.getElementById('wx-name').value || '').trim(),
-        imo: (document.getElementById('wx-imo').value || '').trim(),
-        cls: document.getElementById('wx-class').value,
-        load: document.getElementById('wx-load').value,
-        loa: num('wx-loa', 180),
-        lbp: num('wx-lbp', 172),
-        beam: num('wx-beam', 28),
-        draft: num('wx-draft', 11.5),
-        dwt: num('wx-dwt', 35000),
-        disp: num('wx-disp', 45000),
-        cb: num('wx-cb', 0.72),
-        vd: num('wx-vd', 14),
-        mcr: num('wx-mcr', 9480),
-        sfoc: num('wx-sfoc', 175),
-        eta: num('wx-eta', 0.68),
-        stw: num('wx-stw', 14)
-      };
-    }
-
-    function wxApplyParticulars(p) {
-      if (!p) return;
-      const set = function(id, val) {
-        const el = document.getElementById(id);
-        if (el && val != null) el.value = val;
-      };
-      set('wx-name', p.name);
-      set('wx-imo', p.imo);
-      set('wx-class', p.cls);
-      set('wx-load', p.load);
-      set('wx-loa', p.loa);
-      set('wx-lbp', p.lbp);
-      set('wx-beam', p.beam);
-      set('wx-draft', p.draft);
-      set('wx-dwt', p.dwt);
-      set('wx-disp', p.disp);
-      set('wx-cb', p.cb);
-      set('wx-vd', p.vd);
-      set('wx-mcr', p.mcr);
-      set('wx-sfoc', p.sfoc);
-      set('wx-eta', p.eta);
-      set('wx-stw', p.stw);
-    }
-
-    function wxAdmiraltyPowerKw(stw, p) {
-      const preset = CLASS_PRESET[p.cls] || CLASS_PRESET.general;
-      const vMs = Math.max(0.5, stw) * 0.514444;
-      const vdMs = Math.max(0.5, preset.vd) * 0.514444;
-      const pDesign = Math.max(200, preset.mcr * 0.75);
-      const cA = (Math.pow(preset.disp, 2 / 3) * Math.pow(vdMs, 3)) / pDesign;
-      const power = (Math.pow(p.disp, 2 / 3) * Math.pow(vMs, 3)) / Math.max(1e-6, cA);
-      return Math.min(Math.max(200, p.mcr), Math.max(80, power));
-    }
-
-    function wxFocMtDay(stw, hs, headWind, particulars) {
-      const p = particulars || wxReadParticulars();
-      const power = wxAdmiraltyPowerKw(stw, p);
-      const waveAdd = 1 + Math.min(0.55, (hs || 0) * 0.07);
-      const windAdd = 1 + Math.min(0.25, Math.max(0, headWind || 0) * 0.008);
-      const loadAdd = p.load === 'ballast' ? 0.82 : 1.0;
-      return (power * p.sfoc * 24) / 1e6 / Math.max(0.4, p.eta) * waveAdd * windAdd * loadAdd;
-    }
-
-    function wxFuelTph(stw, draft, dwt, hs, headWind) {
-      const p = wxReadParticulars();
-      if (draft) p.draft = draft;
-      if (dwt) p.dwt = dwt;
-      return wxFocMtDay(stw, hs, headWind, p) / 24;
-    }
-
-    function wxClassFocMtDay(stw, p) {
-      const preset = CLASS_PRESET[p.cls] || CLASS_PRESET.general;
-      const dwtScale = Math.pow(Math.max(1, p.dwt) / preset.dwt, 0.67);
-      return preset.refFoc14 * dwtScale * Math.pow(Math.max(1, stw) / 14, 3);
-    }
-
-    function wxSanityChecks(p) {
-      const issues = [];
-      if (!p.name) issues.push('Vessel name is required');
-      if (!(p.loa > p.beam)) issues.push('LOA must be greater than beam');
-      if (p.lbp > p.loa) issues.push('LBP cannot exceed LOA');
-      if (p.draft < 2 || p.draft > 25) issues.push('Draft out of range');
-      if (p.dwt < 2000 || p.dwt > 400000) issues.push('DWT out of range');
-      if (p.disp < p.dwt * 0.7) issues.push('Displacement looks low versus DWT');
-      if (p.vd < 8 || p.vd > 25) issues.push('Design speed must be 8–25 kn');
-      if (p.sfoc < 150 || p.sfoc > 220) issues.push('SFOC must be 150–220 g/kWh');
-      const mcrPerDwt = p.mcr / Math.max(1, p.dwt);
-      if (mcrPerDwt < 0.08 || mcrPerDwt > 0.85) issues.push('MCR is inconsistent with DWT/class');
-      return issues;
-    }
-
-    function wxCollectObservations() {
-      const rows = wxObsCsv.slice();
-      for (let i = 1; i <= 3; i++) {
-        const v = parseFloat(document.getElementById('wx-obs-v' + i).value);
-        const f = parseFloat(document.getElementById('wx-obs-f' + i).value);
-        if (!isNaN(v) && !isNaN(f) && v > 0 && f > 0) rows.push({ speed: v, foc: f });
-      }
-      return rows;
-    }
-
-    function wxParseObsCsv(text) {
-      const lines = text.split(/\r?\n/).map(function(l) { return l.trim(); }).filter(Boolean);
-      if (!lines.length) return [];
-      const start = /speed/i.test(lines[0]) ? 1 : 0;
-      const out = [];
-      for (let i = start; i < lines.length; i++) {
-        const cols = lines[i].split(/[,;\t]/).map(function(c) { return c.trim(); });
-        const speed = parseFloat(cols[0]);
-        const foc = parseFloat(cols[1]);
-        if (!isNaN(speed) && !isNaN(foc)) out.push({ speed: speed, foc: foc, draft: parseFloat(cols[2]), hs: parseFloat(cols[3]) });
-      }
-      return out;
-    }
-
-    function wxValidateModel() {
-      const p = wxReadParticulars();
-      const issues = wxSanityChecks(p);
-      const speeds = [10, 12, 14, 16, 18];
-      const obs = wxCollectObservations();
-      const body = document.getElementById('wx-val-body');
-      const statusEl = document.getElementById('wx-val-status');
-      let classDevSum = 0;
-      const predAt = {};
-      const rowsHtml = speeds.map(function(v) {
-        const pred = wxFocMtDay(v, 0, 0, p);
-        const cls = wxClassFocMtDay(v, p);
-        predAt[v] = pred;
-        const dev = cls > 0 ? ((pred - cls) / cls) * 100 : 0;
-        classDevSum += Math.abs(dev);
-        const match = obs.find(function(o) { return Math.abs(o.speed - v) < 0.26; });
-        return '<tr><td>' + v.toFixed(0) + '</td><td>' + pred.toFixed(1) + '</td><td>' +
-          cls.toFixed(1) + '</td><td>' + (match ? match.foc.toFixed(1) : '—') + '</td><td>' +
-          dev.toFixed(1) + '</td></tr>';
-      }).join('');
-      body.innerHTML = rowsHtml;
-
-      let mape = null, bias = null, r2 = null;
-      if (obs.length) {
-        let ape = 0, b = 0, ssRes = 0, ssTot = 0;
-        const meanObs = obs.reduce(function(s, o) { return s + o.foc; }, 0) / obs.length;
-        obs.forEach(function(o) {
-          const pred = wxFocMtDay(o.speed, o.hs || 0, 0, p);
-          ape += Math.abs(pred - o.foc) / Math.max(0.1, o.foc);
-          b += pred - o.foc;
-          ssRes += Math.pow(pred - o.foc, 2);
-          ssTot += Math.pow(o.foc - meanObs, 2);
-        });
-        mape = (ape / obs.length) * 100;
-        bias = b / obs.length;
-        r2 = ssTot > 0 ? 1 - ssRes / ssTot : 1;
-      }
-
-      const meanClassDev = classDevSum / speeds.length;
-      let verdict = 'pass';
-      let msg = '';
-      if (issues.length) {
-        verdict = 'fail';
-        msg = 'FAIL · ' + issues.join('; ');
-      } else if (obs.length) {
-        if (mape <= 10) {
-          verdict = 'pass';
-          msg = 'PASS · observed MAPE ' + mape.toFixed(1) + '% · bias ' + bias.toFixed(2) + ' t/d · R² ' + r2.toFixed(2);
-        } else if (mape <= 18) {
-          verdict = 'warn';
-          msg = 'WARN · observed MAPE ' + mape.toFixed(1) + '% (limit 10%) · bias ' + bias.toFixed(2);
-        } else {
-          verdict = 'fail';
-          msg = 'FAIL · observed MAPE ' + mape.toFixed(1) + '%';
-        }
-      } else if (meanClassDev <= 25) {
-        verdict = 'pass';
-        msg = 'PASS · class-curve mean |dev| ' + meanClassDev.toFixed(1) + '% (no observations)';
-      } else if (meanClassDev <= 40) {
-        verdict = 'warn';
-        msg = 'WARN · class-curve mean |dev| ' + meanClassDev.toFixed(1) + '%';
-      } else {
-        verdict = 'fail';
-        msg = 'FAIL · class-curve mean |dev| ' + meanClassDev.toFixed(1) + '%';
-      }
-      wxValidated = verdict !== 'fail';
-      statusEl.className = verdict;
-      statusEl.textContent = msg;
-      wxStatus(msg);
-    }
-
-    function wxSaveTwin() {
-      localStorage.setItem(WX_STORE_KEY, JSON.stringify(wxReadParticulars()));
-      wxStatus('Twin particulars saved');
-    }
-
-    function wxLoadTwin() {
-      try {
-        const raw = localStorage.getItem(WX_STORE_KEY);
-        if (!raw) { wxStatus('No saved twin found'); return; }
-        wxApplyParticulars(JSON.parse(raw));
-        wxLastDwt = parseFloat(document.getElementById('wx-dwt').value) || wxLastDwt;
-        wxStatus('Loaded saved twin particulars');
-      } catch (e) {
-        wxStatus('Could not load saved twin');
-      }
-    }
-
-    function wxDownloadCsvTemplate() {
-      const csv = 'speed_kn,foc_mt_day,draft_m,hs_m\n12,27.7,11.5,0\n14,43.9,11.5,0\n16,65.6,11.5,0\n';
-      const blob = new Blob([csv], { type: 'text/csv' });
-      const a = document.createElement('a');
-      a.href = URL.createObjectURL(blob);
-      a.download = 'consumption_obs_template.csv';
-      a.click();
-    }
-
-    function wxFmt(iso) {
-      const d = new Date(iso);
-      if (isNaN(d.getTime())) return '—';
-      return d.toISOString().slice(0, 16).replace('T', ' ') + 'Z';
-    }
-
-    function wxSetHud(st) {
-      document.getElementById('wx-h-time').textContent = wxFmt(st.time);
-      document.getElementById('wx-h-eta').textContent = wxFmt(st.eta);
-      document.getElementById('wx-h-lat').textContent = st.lat.toFixed(3);
-      document.getElementById('wx-h-lon').textContent = st.lng.toFixed(3);
-      document.getElementById('wx-h-stw').textContent = st.stw.toFixed(1) + ' kn';
-      document.getElementById('wx-h-sog').textContent = st.sog.toFixed(1) + ' kn';
-      document.getElementById('wx-h-hdg').textContent = Math.round(st.heading) + '°';
-      document.getElementById('wx-h-fuel').textContent = st.fuelUsed.toFixed(1) + ' t';
-      document.getElementById('wx-h-wind').textContent = st.windKt != null
-        ? st.windKt.toFixed(0) + ' kn / ' + Math.round(st.windDir) + '°' : '—';
-      document.getElementById('wx-h-hs').textContent = st.hs != null ? st.hs.toFixed(1) + ' m' : '—';
-      document.getElementById('wx-h-swell').textContent = st.swellHs != null
-        ? st.swellHs.toFixed(1) + ' m / ' + Math.round(st.swellDir || 0) + '°' : '—';
-      document.getElementById('wx-h-cur').textContent = st.currentKt != null
-        ? st.currentKt.toFixed(1) + ' kn / ' + Math.round(st.currentDir || 0) + '°' : '—';
-    }
-
-    function wxPlaceShip(st) {
-      const html = '<div class="wx-ship-tri" style="transform:rotate(' + st.heading + 'deg)"></div>';
-      const icon = L.divIcon({ className: 'wx-ship-icon', html: html, iconSize: [16, 18], iconAnchor: [8, 12] });
-      if (!wxShipMarker) {
-        wxShipMarker = L.marker([st.lat, st.lng], { icon: icon, zIndexOffset: 800 }).addTo(wxShipLayer);
-      } else {
-        wxShipMarker.setLatLng([st.lat, st.lng]);
-        wxShipMarker.setIcon(icon);
-      }
-    }
-
-    function wxShowState(idx) {
-      if (!wxTimeline.length) return;
-      wxPlayIdx = Math.max(0, Math.min(wxTimeline.length - 1, idx));
-      const st = wxTimeline[wxPlayIdx];
-      wxSetHud(st);
-      wxPlaceShip(st);
-      const scrub = document.getElementById('wx-scrub');
-      if (scrub) scrub.value = String(Math.round((wxPlayIdx / Math.max(1, wxTimeline.length - 1)) * 1000));
-    }
-
-    function wxRenderReports(stepH) {
-      const body = document.getElementById('wx-report-body');
-      if (!wxTimeline.length) {
-        body.innerHTML = '<tr><td colspan="6">No reports yet</td></tr>';
-        return;
-      }
-      const rows = [];
-      let nextT = new Date(wxTimeline[0].time).getTime();
-      const stepMs = stepH * 3600 * 1000;
-      wxTimeline.forEach(function(st, i) {
-        const t = new Date(st.time).getTime();
-        if (i === 0 || i === wxTimeline.length - 1 || t + 1000 >= nextT) {
-          rows.push(st);
-          nextT = t + stepMs;
-        }
-      });
-      body.innerHTML = rows.map(function(st) {
-        return '<tr><td>' + wxFmt(st.time).slice(5, 16) + '</td><td>' +
-          (st.hs != null ? st.hs.toFixed(1) : '—') + '</td><td>' +
-          (st.swellHs != null ? st.swellHs.toFixed(1) : '—') + '</td><td>' +
-          (st.windKt != null ? Math.round(st.windKt) : '—') + '</td><td>' +
-          (st.currentKt != null ? st.currentKt.toFixed(1) : '—') + '</td><td>' +
-          st.sog.toFixed(1) + '</td></tr>';
-      }).join('');
-    }
-
-    async function wxBuildTwin() {
-      if (!wxEnsureRoute()) {
-        wxStatus('Need Port A and Port B, or at least two waypoints.');
-        return;
-      }
-      wxPlaying = false;
-      if (wxPlayTimer) { clearInterval(wxPlayTimer); wxPlayTimer = null; }
-      if (!wxValidated) wxStatus('Warning: consumption model not validated yet — simulating anyway…');
-      else wxStatus('Fetching hourly weather along the route…');
-      const parts = wxReadParticulars();
-      const stwCmd = parts.stw ||
-        parseFloat(document.getElementById('vessel-speed').value) || 14;
-      const draft = parts.draft || parseFloat(document.getElementById('vessel-draft').value) || 11.5;
-      const dwt = parts.dwt || 35000;
-      const stepH = parseFloat(document.getElementById('wx-step').value) || 3;
-      let departVal = document.getElementById('wx-depart').value;
-      const depart = departVal ? new Date(departVal) : new Date();
-      if (!departVal) {
-        const local = new Date(depart.getTime() - depart.getTimezoneOffset() * 60000);
-        document.getElementById('wx-depart').value = local.toISOString().slice(0, 16);
-      }
-
-      const samples = wxRoutePoints(40);
-      const uniq = [];
-      const seen = {};
-      samples.forEach(function(p) {
-        const k = wxCacheKey(p.lat, p.lng);
-        if (!seen[k]) { seen[k] = true; uniq.push(p); }
-      });
-      try {
-        for (let i = 0; i < uniq.length; i++) {
-          await wxLoadHourly(uniq[i].lat, uniq[i].lng);
-          wxStatus('Hourly weather ' + (i + 1) + '/' + uniq.length);
-        }
-      } catch (err) {
-        console.warn(err);
-        wxStatus('Could not load hourly forecast. Check network.');
-        return;
-      }
-
-      wxRouteWx = samples.filter(function(_, i) { return i % 2 === 0; }).map(function(p) {
-        const rec = wxHourlyCache[wxCacheKey(p.lat, p.lng)];
-        const wx = rec ? wxFromHourly(rec, depart.toISOString()) : {};
-        return Object.assign({ lat: p.lat, lng: p.lng }, wx);
-      });
-      if (map.hasLayer(wxRouteLayer)) wxRenderRouteWeather();
-
-      wxTimeline = [];
-      let fuelUsed = 0;
-      let tMs = depart.getTime();
-      const dtH = 0.25;
-      for (let i = 0; i < samples.length; i++) {
-        const p = samples[i];
-        const q = samples[Math.min(samples.length - 1, i + 1)];
-        const heading = (i < samples.length - 1)
-          ? wxBearing(p.lat, p.lng, q.lat, q.lng)
-          : (wxTimeline.length ? wxTimeline[wxTimeline.length - 1].heading : 0);
-        const rec = wxHourlyCache[wxCacheKey(
-          uniq.reduce(function(best, u) {
-            const d = wxHaversineNm(p.lat, p.lng, u.lat, u.lng);
-            return d < best.d ? { d: d, u: u } : best;
-          }, { d: 1e9, u: uniq[0] }).u.lat,
-          uniq.reduce(function(best, u) {
-            const d = wxHaversineNm(p.lat, p.lng, u.lat, u.lng);
-            return d < best.d ? { d: d, u: u } : best;
-          }, { d: 1e9, u: uniq[0] }).u.lng
-        )];
-        const iso = new Date(tMs).toISOString();
-        const wx = rec ? wxFromHourly(rec, iso) : (wxSample(p.lat, p.lng) || {});
-        const along = wxAlongCurrent(heading, wx.currentKt, wx.currentDir);
-        const hs = wx.hs || 0;
-        const stw = Math.max(4, stwCmd - Math.min(3.5, hs * 0.35));
-        const sog = Math.max(1.2, stw + along);
-        const head = wxHeadWind(heading, wx.windKt, wx.windDir);
-        const dist = (i < samples.length - 1) ? wxHaversineNm(p.lat, p.lng, q.lat, q.lng) : 0;
-        const hours = dist > 0 ? dist / sog : 0;
-        fuelUsed += wxFuelTph(stw, draft, dwt, hs, head) * hours;
-        wxTimeline.push({
-          time: iso,
-          lat: p.lat,
-          lng: p.lng,
-          heading: heading,
-          stw: stw,
-          sog: sog,
-          fuelUsed: fuelUsed,
-          hs: wx.hs,
-          swellHs: wx.swellHs,
-          swellDir: wx.swellDir,
-          windKt: wx.windKt,
-          windDir: wx.windDir,
-          currentKt: wx.currentKt,
-          currentDir: wx.currentDir,
-          eta: null
-        });
-        tMs += hours * 3600 * 1000;
-        if (hours > dtH * 8) {
-          // keep timeline dense enough for playback
-        }
-      }
-      const eta = wxTimeline.length ? wxTimeline[wxTimeline.length - 1].time : depart.toISOString();
-      wxTimeline.forEach(function(st) { st.eta = eta; });
-      wxRenderReports(stepH);
-      wxShowState(0);
-      wxStatus((wxValidated ? 'Twin ready' : 'Twin ready (unvalidated model)') +
-        ' · ' + wxTimeline.length + ' steps · ETA ' + wxFmt(eta));
-    }
-
-    function wxPlay() {
-      if (!wxTimeline.length) return;
-      wxPlaying = true;
-      if (wxPlayTimer) clearInterval(wxPlayTimer);
-      wxPlayTimer = setInterval(function() {
-        if (!wxPlaying) return;
-        if (wxPlayIdx >= wxTimeline.length - 1) {
-          wxPlaying = false;
-          clearInterval(wxPlayTimer);
-          wxPlayTimer = null;
-          return;
-        }
-        wxShowState(wxPlayIdx + 1);
-      }, Math.max(40, 1000 / (parseFloat(document.getElementById('wx-play-speed').value) / 20)));
-    }
-
-    function wxPause() {
-      wxPlaying = false;
-      if (wxPlayTimer) { clearInterval(wxPlayTimer); wxPlayTimer = null; }
-    }
-
-    document.getElementById('wx-class').addEventListener('change', function() {
-      const p = CLASS_PRESET[this.value] || CLASS_PRESET.general;
-      document.getElementById('wx-loa').value = p.loa;
-      document.getElementById('wx-lbp').value = p.lbp;
-      document.getElementById('wx-beam').value = p.beam;
-      document.getElementById('wx-dwt').value = p.dwt;
-      document.getElementById('wx-disp').value = p.disp;
-      document.getElementById('wx-draft').value = p.draft;
-      document.getElementById('wx-cb').value = p.cb;
-      document.getElementById('wx-vd').value = p.vd;
-      document.getElementById('wx-mcr').value = p.mcr;
-      document.getElementById('wx-sfoc').value = p.sfoc;
-      document.getElementById('wx-eta').value = p.eta;
-      wxLastDwt = p.dwt;
-      wxValidated = false;
-    });
-    document.getElementById('wx-dwt').addEventListener('change', function() {
-      const newDwt = parseFloat(this.value);
-      const dispEl = document.getElementById('wx-disp');
-      const oldDisp = parseFloat(dispEl.value);
-      if (newDwt > 0 && wxLastDwt > 0 && oldDisp > 0) {
-        dispEl.value = String(Math.round(oldDisp * newDwt / wxLastDwt));
-      }
-      if (newDwt > 0) wxLastDwt = newDwt;
-      wxValidated = false;
-    });
-    document.getElementById('wx-btn-save').addEventListener('click', wxSaveTwin);
-    document.getElementById('wx-btn-load').addEventListener('click', wxLoadTwin);
-    document.getElementById('wx-btn-validate').addEventListener('click', wxValidateModel);
-    document.getElementById('wx-btn-csv-template').addEventListener('click', wxDownloadCsvTemplate);
-    document.getElementById('wx-obs-file').addEventListener('change', function(ev) {
-      const file = ev.target.files && ev.target.files[0];
-      if (!file) return;
-      const reader = new FileReader();
-      reader.onload = function() {
-        wxObsCsv = wxParseObsCsv(String(reader.result || ''));
-        wxStatus('Loaded ' + wxObsCsv.length + ' observed FOC point(s)');
-      };
-      reader.readAsText(file);
-    });
-    function wxCurrentColor(kt) {
-      if (kt == null) return '#64748b';
-      if (kt < 0.5) return '#0284c7';
-      if (kt < 1.0) return '#10b981';
-      if (kt < 1.8) return '#facc15';
-      if (kt < 2.5) return '#f97316';
-      return '#ef4444';
-    }
-
-    function wxLerp(a, b, t) {
-      if (a == null && b == null) return null;
-      if (a == null) return b;
-      if (b == null) return a;
-      return a + (b - a) * t;
-    }
-
-    function wxLerpAngle(a, b, t) {
-      if (a == null && b == null) return 0;
-      if (a == null) return b;
-      if (b == null) return a;
-      const d = ((b - a + 540) % 360) - 180;
-      return (a + d * t + 360) % 360;
-    }
-
-    function wxUnwrapLng(lng, ref) {
-      let x = lng;
-      while (x - ref > 180) x -= 360;
-      while (x - ref < -180) x += 360;
-      return x;
-    }
-
-    function wxInterpTimeline(t01) {
-      const n = wxTimeline.length;
-      if (!n) return null;
-      const f = Math.max(0, Math.min(1, t01)) * (n - 1);
-      const i = Math.min(n - 2, Math.floor(f));
-      const u = n === 1 ? 0 : f - i;
-      const a = wxTimeline[Math.max(0, i)];
-      const b = wxTimeline[Math.min(n - 1, i + 1)];
-      const tMs = new Date(a.time).getTime() + (new Date(b.time).getTime() - new Date(a.time).getTime()) * u;
-      return {
-        time: new Date(tMs).toISOString(),
-        lat: wxLerp(a.lat, b.lat, u),
-        lng: wxLerp(a.lng, b.lng, u),
-        heading: wxLerpAngle(a.heading, b.heading, u),
-        stw: wxLerp(a.stw, b.stw, u),
-        sog: wxLerp(a.sog, b.sog, u),
-        hs: wxLerp(a.hs, b.hs, u),
-        swellHs: wxLerp(a.swellHs, b.swellHs, u),
-        swellDir: wxLerpAngle(a.swellDir, b.swellDir, u),
-        waveDir: wxLerpAngle(a.waveDir, b.waveDir, u),
-        currentKt: wxLerp(a.currentKt, b.currentKt, u),
-        currentDir: wxLerpAngle(a.currentDir, b.currentDir, u),
-        windKt: wxLerp(a.windKt, b.windKt, u),
-        fuelUsed: wxLerp(a.fuelUsed, b.fuelUsed, u)
-      };
-    }
-
-    function wxAviProjector(width, height, pad) {
-      const ref = wxTimeline[0] ? wxTimeline[0].lng : (waypoints[0] ? waypoints[0].lng : 0);
-      const pts = wxTimeline.length ? wxTimeline : waypoints;
-      let minLat = 90, maxLat = -90, minLng = 180, maxLng = -180;
-      pts.forEach(function(p) {
-        const lng = wxUnwrapLng(p.lng, ref);
-        minLat = Math.min(minLat, p.lat);
-        maxLat = Math.max(maxLat, p.lat);
-        minLng = Math.min(minLng, lng);
-        maxLng = Math.max(maxLng, lng);
-      });
-      const latPad = Math.max(0.35, (maxLat - minLat) * 0.22);
-      const lngPad = Math.max(0.35, (maxLng - minLng) * 0.22);
-      minLat -= latPad; maxLat += latPad; minLng -= lngPad; maxLng += lngPad;
-      const spanLat = Math.max(0.2, maxLat - minLat);
-      const spanLng = Math.max(0.2, maxLng - minLng);
-      const left = 78;
-      const right = width - 78;
-      const top = 58;
-      const bottom = height - 168;
-      return function(lat, lng) {
-        const x = left + ((wxUnwrapLng(lng, ref) - minLng) / spanLng) * (right - left);
-        const y = top + ((maxLat - lat) / spanLat) * (bottom - top);
-        return { x: x, y: y };
-      };
-    }
-
-    function wxDrawAviHud(ctx, st, kind, width) {
-      const x = width - 334;
-      const y = ctx.canvas.height - 150;
-      ctx.fillStyle = 'rgba(15, 23, 42, 0.88)';
-      ctx.fillRect(x, y, 318, 118);
-      ctx.strokeStyle = '#334155';
-      ctx.strokeRect(x, y, 318, 118);
-      ctx.fillStyle = '#38bdf8';
-      ctx.font = '700 14px system-ui, sans-serif';
-      ctx.fillText(kind === 'waves' ? 'Route waves & swell' : 'Route currents', x + 12, y + 22);
-      ctx.fillStyle = '#e2e8f0';
-      ctx.font = '12px system-ui, sans-serif';
-      ctx.fillText(wxFmt(st.time), x + 12, y + 42);
-      ctx.fillText('Heading ' + Math.round(st.heading) + '°', x + 12, y + 62);
-      ctx.fillText('STW ' + st.stw.toFixed(1) + ' kn   SOG ' + st.sog.toFixed(1) + ' kn', x + 12, y + 80);
-      if (kind === 'waves') {
-        ctx.fillText('Hs ' + (st.hs != null ? st.hs.toFixed(1) : '—') + ' m   Swell ' +
-          (st.swellHs != null ? st.swellHs.toFixed(1) : '—') + ' m', x + 12, y + 98);
-      } else {
-        ctx.fillText('Current ' + (st.currentKt != null ? st.currentKt.toFixed(1) : '—') + ' kn / ' +
-          Math.round(st.currentDir || 0) + '°', x + 12, y + 98);
-      }
-      ctx.fillStyle = '#94a3b8';
-      ctx.font = '11px system-ui, sans-serif';
-      ctx.fillText(kind === 'waves' ? 'Hs / swell color scale 0–6+ m' : 'Current color scale 0–2.5+ kn', 16, 28);
-    }
-
-    function wxDrawAviShip(ctx, xy, heading) {
-      ctx.save();
-      ctx.translate(xy.x, xy.y);
-      ctx.rotate(heading * Math.PI / 180);
-      ctx.beginPath();
-      ctx.moveTo(0, -14);
-      ctx.lineTo(8, 10);
-      ctx.lineTo(0, 5);
-      ctx.lineTo(-8, 10);
-      ctx.closePath();
-      ctx.fillStyle = '#fbbf24';
-      ctx.strokeStyle = '#0f172a';
-      ctx.lineWidth = 1.5;
-      ctx.fill();
-      ctx.stroke();
-      ctx.restore();
-    }
-
-    function wxDrawAviLegend(ctx, kind, height) {
-      const y = height - 28;
-      const colors = kind === 'waves'
-        ? ['#22c55e', '#84cc16', '#eab308', '#f97316', '#ef4444', '#7f1d1d']
-        : ['#0284c7', '#10b981', '#facc15', '#f97316', '#ef4444'];
-      colors.forEach(function(c, i) {
-        ctx.fillStyle = c;
-        ctx.fillRect(16 + i * 28, y, 26, 10);
-      });
-      ctx.fillStyle = '#cbd5e1';
-      ctx.font = '11px system-ui, sans-serif';
-      ctx.fillText(kind === 'waves' ? 'Wave / swell height' : 'Current speed', 16, y - 6);
-    }
-
-    function wxCombinedWaveColor(hs) {
-      if (hs == null || isNaN(hs)) return '#dbeafe';
-      if (hs < 1) return '#67e8f9';
-      if (hs < 2) return '#4ade80';
-      if (hs < 3) return '#38bdf8';
-      if (hs < 4) return '#2563eb';
-      if (hs < 5) return '#eab308';
-      if (hs < 6) return '#f97316';
-      if (hs < 8) return '#ef4444';
-      return '#7c3aed';
-    }
-
-    function wxHexRgb(hex) {
-      const h = hex.replace('#', '');
-      return [parseInt(h.slice(0, 2), 16), parseInt(h.slice(2, 4), 16), parseInt(h.slice(4, 6), 16)];
-    }
-
-    function wxWaveChartLayout(width, height) {
-      const ref = wxTimeline[0] ? wxTimeline[0].lng : (waypoints[0] ? waypoints[0].lng : 0);
-      const pts = wxTimeline.length ? wxTimeline : waypoints;
-      let minLat = 90, maxLat = -90, minLng = 180, maxLng = -180;
-      pts.forEach(function(p) {
-        const lng = wxUnwrapLng(p.lng, ref);
-        minLat = Math.min(minLat, p.lat);
-        maxLat = Math.max(maxLat, p.lat);
-        minLng = Math.min(minLng, lng);
-        maxLng = Math.max(maxLng, lng);
-      });
-      const latPad = Math.max(1.7, (maxLat - minLat) * 0.58);
-      const lngPad = Math.max(2.1, (maxLng - minLng) * 0.85);
-      minLat -= latPad; maxLat += latPad; minLng -= lngPad; maxLng += lngPad;
-      const mapLeft = 58;
-      const mapRight = width - 86;
-      const mapTop = 64;
-      const mapBottom = height - 168;
-      const midLat = (minLat + maxLat) / 2;
-      const xScale = Math.max(0.35, Math.cos(midLat * Math.PI / 180));
-      const geoW = Math.max(0.2, (maxLng - minLng) * xScale);
-      const geoH = Math.max(0.2, maxLat - minLat);
-      const boxW = mapRight - mapLeft;
-      const boxH = mapBottom - mapTop;
-      const scale = Math.min(boxW / geoW, boxH / geoH);
-      const usedW = geoW * scale;
-      const usedH = geoH * scale;
-      const left = mapLeft + (boxW - usedW) / 2;
-      const top = mapTop + (boxH - usedH) / 2;
-      const right = left + usedW;
-      const bottom = top + usedH;
-      function project(lat, lng) {
-        const x = left + (((wxUnwrapLng(lng, ref) - minLng) * xScale) / geoW) * usedW;
-        const y = top + ((maxLat - lat) / geoH) * usedH;
-        return { x: x, y: y };
-      }
-      function unproject(x, y) {
-        return {
-          lng: minLng + ((x - left) / usedW) * (maxLng - minLng),
-          lat: maxLat - ((y - top) / usedH) * (maxLat - minLat)
-        };
-      }
-      return {
-        project: project,
-        unproject: unproject,
-        left: left, right: right, top: top, bottom: bottom,
-        minLat: minLat, maxLat: maxLat, minLng: minLng, maxLng: maxLng, ref: ref
-      };
-    }
-
-    function wxHourlyBracket(ms, iso) {
-      if (!ms || !ms.length) return null;
-      const t = new Date(iso).getTime();
-      let i = 0;
-      while (i < ms.length - 1 && ms[i + 1] < t) i++;
-      const j = Math.min(ms.length - 1, i + 1);
-      const span = ms[j] - ms[i];
-      const u = span > 0 ? Math.max(0, Math.min(1, (t - ms[i]) / span)) : 0;
-      return { i: i, j: j, u: u };
-    }
-
-    function wxLerpHourlyValue(ms, values, iso) {
-      const br = wxHourlyBracket(ms, iso);
-      if (!br || !values) return null;
-      return wxLerp(wxNum(values[br.i]), wxNum(values[br.j]), br.u);
-    }
-
-    function wxLerpHourlyAngle(ms, values, iso) {
-      const br = wxHourlyBracket(ms, iso);
-      if (!br || !values) return null;
-      return wxLerpAngle(wxNum(values[br.i]), wxNum(values[br.j]), br.u);
-    }
-
-    async function wxLoadAviWaveField(layout) {
-      const key = [layout.minLat, layout.maxLat, layout.minLng, layout.maxLng].map(function(v) {
-        return v.toFixed(2);
-      }).join(',');
-      if (wxAviField && wxAviField.key === key) return wxAviField;
-      const rows = 12;
-      const cols = 14;
-      const coords = [];
-      for (let r = 0; r < rows; r++) {
-        const lat = layout.minLat + ((layout.maxLat - layout.minLat) * r) / (rows - 1);
-        for (let c = 0; c < cols; c++) {
-          const lng = layout.minLng + ((layout.maxLng - layout.minLng) * c) / (cols - 1);
-          coords.push({ r: r, c: c, lat: lat, lng: wxNormLng(lng) });
-        }
-      }
-      const cells = Array.from({ length: rows }, function() {
-        return Array.from({ length: cols }, function() { return null; });
-      });
-      const start = wxTimeline[0] ? new Date(wxTimeline[0].time) : new Date();
-      const end = wxTimeline.length ? new Date(wxTimeline[wxTimeline.length - 1].time) : start;
-      const spanDays = Math.max(2, Math.ceil((end.getTime() - start.getTime()) / 86400000) + 1);
-      const forecastDays = Math.min(8, spanDays);
-      const chunks = wxChunk(coords, 10);
-      for (let i = 0; i < chunks.length; i++) {
-        const ch = chunks[i];
-        wxStatus('Wave chart grid ' + (i + 1) + '/' + chunks.length);
-        const lats = ch.map(function(p) { return p.lat.toFixed(2); }).join(',');
-        const lngs = ch.map(function(p) { return p.lng.toFixed(2); }).join(',');
-        const marineUrl = WX_MARINE + '?latitude=' + lats + '&longitude=' + lngs +
-          '&hourly=wave_height,wave_direction,swell_wave_height,swell_wave_direction&forecast_days=' + forecastDays;
-        const windUrl = WX_FORECAST + '?latitude=' + lats + '&longitude=' + lngs +
-          '&hourly=wind_speed_10m,wind_direction_10m,pressure_msl&wind_speed_unit=kn&forecast_days=' + forecastDays;
-        const pair = await Promise.all([wxFetchJson(marineUrl), wxFetchJson(windUrl)]);
-        const marineItems = wxAsList(pair[0]);
-        const windItems = wxAsList(pair[1]);
-        ch.forEach(function(meta, idx) {
-          const mh = marineItems[idx] && marineItems[idx].hourly ? marineItems[idx].hourly : null;
-          const wh = windItems[idx] && windItems[idx].hourly ? windItems[idx].hourly : null;
-          cells[meta.r][meta.c] = {
-            lat: meta.lat,
-            lng: meta.lng,
-            marineTime: mh ? mh.time : null,
-            marineMs: mh && mh.time ? mh.time.map(function(t) { return new Date(t + 'Z').getTime(); }) : null,
-            hs: mh ? mh.wave_height : null,
-            waveDir: mh ? mh.wave_direction : null,
-            swellHs: mh ? mh.swell_wave_height : null,
-            swellDir: mh ? mh.swell_wave_direction : null,
-            windTime: wh ? wh.time : null,
-            windMs: wh && wh.time ? wh.time.map(function(t) { return new Date(t + 'Z').getTime(); }) : null,
-            windKt: wh ? wh.wind_speed_10m : null,
-            windDir: wh ? wh.wind_direction_10m : null,
-            pressure: wh ? wh.pressure_msl : null
-          };
-        });
-      }
-      wxAviField = {
-        key: key,
-        rows: rows,
-        cols: cols,
-        s: layout.minLat,
-        n: layout.maxLat,
-        w: layout.minLng,
-        e: layout.maxLng,
-        cells: cells
-      };
-      wxAviFrameCache = null;
-      return wxAviField;
-    }
-
-    function wxPrepareAviFrameCache(iso) {
-      const g = wxAviField;
-      if (!g) return null;
-      if (wxAviFrameCache && wxAviFrameCache.iso === iso && wxAviFrameCache.key === g.key) return wxAviFrameCache;
-      const cells = [];
-      for (let r = 0; r < g.rows; r++) {
-        const row = [];
-        for (let c = 0; c < g.cols; c++) {
-          const cell = g.cells[r][c];
-          row.push(cell ? {
-            hs: wxLerpHourlyValue(cell.marineMs, cell.hs, iso),
-            swellHs: wxLerpHourlyValue(cell.marineMs, cell.swellHs, iso),
-            swellDir: wxLerpHourlyAngle(cell.marineMs, cell.swellDir, iso),
-            windKt: wxLerpHourlyValue(cell.windMs, cell.windKt, iso),
-            windDir: wxLerpHourlyAngle(cell.windMs, cell.windDir, iso),
-            pressure: wxLerpHourlyValue(cell.windMs, cell.pressure, iso)
-          } : null);
-        }
-        cells.push(row);
-      }
-      wxAviFrameCache = { iso: iso, key: g.key, cells: cells };
-      return wxAviFrameCache;
-    }
-
-    function wxSampleAviWaveField(lat, lng, iso) {
-      const g = wxAviField;
-      if (!g) return null;
-      const cache = wxPrepareAviFrameCache(iso);
-      if (!cache) return null;
-      if (lat < g.s || lat > g.n) return null;
-      let nLng = lng;
-      while (nLng < g.w) nLng += 360;
-      while (nLng > g.e) nLng -= 360;
-      if (nLng < g.w || nLng > g.e) return null;
-      const fy = ((lat - g.s) / Math.max(1e-6, g.n - g.s)) * (g.rows - 1);
-      const fx = ((nLng - g.w) / Math.max(1e-6, g.e - g.w)) * (g.cols - 1);
-      const r0 = Math.max(0, Math.min(g.rows - 2, Math.floor(fy)));
-      const c0 = Math.max(0, Math.min(g.cols - 2, Math.floor(fx)));
-      const r1 = r0 + 1;
-      const c1 = c0 + 1;
-      const ty = fy - r0;
-      const tx = fx - c0;
-      const corners = [
-        { cell: cache.cells[r0][c0], w: (1 - tx) * (1 - ty) },
-        { cell: cache.cells[r0][c1], w: tx * (1 - ty) },
-        { cell: cache.cells[r1][c0], w: (1 - tx) * ty },
-        { cell: cache.cells[r1][c1], w: tx * ty }
-      ];
-      function blend(key, angular) {
-        let sum = 0, wsum = 0, angSin = 0, angCos = 0, angW = 0;
-        for (let k = 0; k < 4; k++) {
-          const item = corners[k];
-          if (!item.cell || item.w <= 0) continue;
-          const v = item.cell[key];
-          if (v == null || isNaN(v)) continue;
-          if (angular) {
-            const rad = v * Math.PI / 180;
-            angSin += Math.sin(rad) * item.w;
-            angCos += Math.cos(rad) * item.w;
-            angW += item.w;
-          } else {
-            sum += v * item.w;
-            wsum += item.w;
-          }
-        }
-        if (angular) return angW ? (Math.atan2(angSin, angCos) * 180 / Math.PI + 360) % 360 : null;
-        return wsum ? sum / wsum : null;
-      }
-      return {
-        hs: blend('hs', false),
-        swellHs: blend('swellHs', false),
-        swellDir: blend('swellDir', true),
-        windKt: blend('windKt', false),
-        windDir: blend('windDir', true),
-        pressure: blend('pressure', false)
-      };
-    }
-
-    function wxBuildWaveLandMask(layout) {
-      const x0 = Math.max(0, Math.floor(layout.left));
-      const y0 = Math.max(0, Math.floor(layout.top));
-      const w = Math.max(1, Math.ceil(layout.right) - x0);
-      const h = Math.max(1, Math.ceil(layout.bottom) - y0);
-      const canvas = document.createElement('canvas');
-      canvas.width = w;
-      canvas.height = h;
-      const g = canvas.getContext('2d');
-      g.fillStyle = '#000';
-      g.fillRect(0, 0, w, h);
-      g.fillStyle = '#fff';
-      allLandPolygons().forEach(function(feat) {
-        const rings = feat.geometry && feat.geometry.coordinates ? feat.geometry.coordinates : [];
-        rings.forEach(function(ring) {
-          if (!ring || ring.length < 3) return;
-          g.beginPath();
-          ring.forEach(function(pt, i) {
-            const xy = layout.project(pt[1], pt[0]);
-            const x = xy.x - x0;
-            const y = xy.y - y0;
-            if (i === 0) g.moveTo(x, y); else g.lineTo(x, y);
-          });
-          g.closePath();
-          g.fill();
-        });
-      });
-      const img = g.getImageData(0, 0, w, h).data;
-      const mask = new Uint8Array(w * h);
-      for (let i = 0; i < mask.length; i++) mask[i] = img[i * 4] > 127 ? 1 : 0;
-      return { x0: x0, y0: y0, w: w, h: h, mask: mask };
-    }
-
-    function wxPaintWaveField(ctx, layout, iso, landMask) {
-      const img = ctx.createImageData(landMask.w, landMask.h);
-      const data = img.data;
-      for (let y = 0; y < landMask.h; y++) {
-        for (let x = 0; x < landMask.w; x++) {
-          const i = (y * landMask.w + x) * 4;
-          const land = landMask.mask[y * landMask.w + x];
-          let rgb;
-          if (land) {
-            rgb = [239, 230, 201];
-          } else {
-            const ll = layout.unproject(landMask.x0 + x + 0.5, landMask.y0 + y + 0.5);
-            const sample = wxSampleAviWaveField(ll.lat, wxNormLng(ll.lng), iso);
-            rgb = wxHexRgb(wxCombinedWaveColor(sample ? sample.hs : null));
-          }
-          data[i] = rgb[0];
-          data[i + 1] = rgb[1];
-          data[i + 2] = rgb[2];
-          data[i + 3] = 255;
-        }
-      }
-      ctx.putImageData(img, landMask.x0, landMask.y0);
-    }
-
-    function wxDrawWaveLandOutline(ctx, layout) {
-      ctx.save();
-      ctx.beginPath();
-      ctx.rect(layout.left, layout.top, layout.right - layout.left, layout.bottom - layout.top);
-      ctx.clip();
-      allLandPolygons().forEach(function(feat) {
-        const rings = feat.geometry && feat.geometry.coordinates ? feat.geometry.coordinates : [];
-        rings.forEach(function(ring) {
-          if (!ring || ring.length < 2) return;
-          ctx.beginPath();
-          ring.forEach(function(pt, i) {
-            const xy = layout.project(pt[1], pt[0]);
-            if (i === 0) ctx.moveTo(xy.x, xy.y); else ctx.lineTo(xy.x, xy.y);
-          });
-          ctx.closePath();
-          ctx.strokeStyle = '#334155';
-          ctx.lineWidth = 1.1;
-          ctx.stroke();
-        });
-      });
-      ctx.restore();
-    }
-
-    function wxDrawWaveGraticule(ctx, layout) {
-      const latStep = (layout.maxLat - layout.minLat) > 10 ? 2 : 1;
-      const lngStep = (layout.maxLng - layout.minLng) > 10 ? 2 : 1;
-      ctx.save();
-      ctx.strokeStyle = 'rgba(51, 65, 85, 0.28)';
-      ctx.lineWidth = 1;
-      ctx.fillStyle = '#334155';
-      ctx.font = '11px system-ui, sans-serif';
-      const lat0 = Math.ceil(layout.minLat / latStep) * latStep;
-      for (let lat = lat0; lat <= layout.maxLat + 1e-6; lat += latStep) {
-        const a = layout.project(lat, layout.minLng);
-        const b = layout.project(lat, layout.maxLng);
-        ctx.beginPath();
-        ctx.moveTo(a.x, a.y);
-        ctx.lineTo(b.x, b.y);
-        ctx.stroke();
-        ctx.fillText(lat.toFixed(1) + '°', 8, a.y + 4);
-      }
-      const lng0 = Math.ceil(layout.minLng / lngStep) * lngStep;
-      for (let lng = lng0; lng <= layout.maxLng + 1e-6; lng += lngStep) {
-        const a = layout.project(layout.minLat, lng);
-        const b = layout.project(layout.maxLat, lng);
-        ctx.beginPath();
-        ctx.moveTo(a.x, a.y);
-        ctx.lineTo(b.x, b.y);
-        ctx.stroke();
-        ctx.fillText(lng.toFixed(1) + '°', a.x - 14, layout.bottom + 16);
-      }
-      ctx.strokeStyle = '#0f172a';
-      ctx.lineWidth = 1.4;
-      ctx.strokeRect(layout.left, layout.top, layout.right - layout.left, layout.bottom - layout.top);
-      ctx.restore();
-    }
-
-    function wxDrawWindBarb(ctx, x, y, kt, dirFrom) {
-      if (kt == null || dirFrom == null) return;
-      const rad = dirFrom * Math.PI / 180;
-      const ux = Math.sin(rad);
-      const uy = -Math.cos(rad);
-      const px = -uy;
-      const py = ux;
-      const len = 20;
-      ctx.save();
-      ctx.strokeStyle = '#111827';
-      ctx.fillStyle = '#111827';
-      ctx.lineWidth = 1.15;
-      ctx.beginPath();
-      ctx.arc(x, y, 1.5, 0, Math.PI * 2);
-      ctx.fill();
-      const x2 = x + ux * len;
-      const y2 = y + uy * len;
-      ctx.beginPath();
-      ctx.moveTo(x, y);
-      ctx.lineTo(x2, y2);
-      ctx.stroke();
-      let remain = Math.round(Math.max(0, kt) / 5) * 5;
-      let dist = 3;
-      while (remain >= 50) {
-        const bx = x2 - ux * dist;
-        const by = y2 - uy * dist;
-        ctx.beginPath();
-        ctx.moveTo(bx, by);
-        ctx.lineTo(bx - ux * 5 + px * 8, by - uy * 5 + py * 8);
-        ctx.lineTo(bx - ux * 9, by - uy * 9);
-        ctx.closePath();
-        ctx.fill();
-        remain -= 50;
-        dist += 6;
-      }
-      while (remain >= 10) {
-        const bx = x2 - ux * dist;
-        const by = y2 - uy * dist;
-        ctx.beginPath();
-        ctx.moveTo(bx, by);
-        ctx.lineTo(bx + px * 8, by + py * 8);
-        ctx.stroke();
-        remain -= 10;
-        dist += 3.1;
-      }
-      if (remain >= 5) {
-        const bx = x2 - ux * dist;
-        const by = y2 - uy * dist;
-        ctx.beginPath();
-        ctx.moveTo(bx, by);
-        ctx.lineTo(bx + px * 4.5, by + py * 4.5);
-        ctx.stroke();
-      }
-      ctx.restore();
-    }
-
-    function wxDrawWaveWindBarbs(ctx, layout, iso) {
-      if (!wxAviField) return;
-      ctx.save();
-      ctx.beginPath();
-      ctx.rect(layout.left, layout.top, layout.right - layout.left, layout.bottom - layout.top);
-      ctx.clip();
-      for (let r = 0; r < wxAviField.rows; r += 1) {
-        for (let c = 0; c < wxAviField.cols; c += 1) {
-          if ((r + c) % 2) continue;
-          const cell = wxAviField.cells[r][c];
-          if (!cell) continue;
-          const windKt = wxLerpHourlyValue(cell.windMs, cell.windKt, iso);
-          const windDir = wxLerpHourlyAngle(cell.windMs, cell.windDir, iso);
-          const xy = layout.project(cell.lat, cell.lng);
-          wxDrawWindBarb(ctx, xy.x, xy.y, windKt, windDir);
-        }
-      }
-      ctx.restore();
-    }
-
-    function wxDrawPressureContours(ctx, layout, iso) {
-      const nx = 72;
-      const ny = 64;
-      const grid = [];
-      let pmin = Infinity, pmax = -Infinity;
-      for (let j = 0; j < ny; j++) {
-        const row = [];
-        const y = layout.top + ((layout.bottom - layout.top) * j) / (ny - 1);
-        for (let i = 0; i < nx; i++) {
-          const x = layout.left + ((layout.right - layout.left) * i) / (nx - 1);
-          const ll = layout.unproject(x, y);
-          const sample = wxSampleAviWaveField(ll.lat, wxNormLng(ll.lng), iso);
-          const p = sample && sample.pressure != null ? sample.pressure : null;
-          row.push(p);
-          if (p != null) {
-            pmin = Math.min(pmin, p);
-            pmax = Math.max(pmax, p);
-          }
-        }
-        grid.push(row);
-      }
-      if (!isFinite(pmin) || !isFinite(pmax)) return;
-      const levels = [];
-      const start = Math.ceil(pmin);
-      for (let lv = start; lv <= Math.floor(pmax); lv += 1) levels.push(lv);
-      ctx.save();
-      ctx.beginPath();
-      ctx.rect(layout.left, layout.top, layout.right - layout.left, layout.bottom - layout.top);
-      ctx.clip();
-      ctx.strokeStyle = '#111827';
-      ctx.fillStyle = '#111827';
-      ctx.lineWidth = 1.15;
-      ctx.font = '700 11px system-ui, sans-serif';
-      function interp(a, b, level) {
-        if (a == null || b == null || a === b) return 0.5;
-        return (level - a) / (b - a);
-      }
-      levels.forEach(function(level, li) {
-        let labeled = 0;
-        for (let j = 0; j < ny - 1; j++) {
-          for (let i = 0; i < nx - 1; i++) {
-            const v00 = grid[j][i];
-            const v10 = grid[j][i + 1];
-            const v01 = grid[j + 1][i];
-            const v11 = grid[j + 1][i + 1];
-            if (v00 == null || v10 == null || v01 == null || v11 == null) continue;
-            const x0 = layout.left + ((layout.right - layout.left) * i) / (nx - 1);
-            const x1 = layout.left + ((layout.right - layout.left) * (i + 1)) / (nx - 1);
-            const y0 = layout.top + ((layout.bottom - layout.top) * j) / (ny - 1);
-            const y1 = layout.top + ((layout.bottom - layout.top) * (j + 1)) / (ny - 1);
-            const pts = [];
-            if ((v00 - level) * (v10 - level) <= 0 && v00 !== v10) pts.push({ x: x0 + (x1 - x0) * interp(v00, v10, level), y: y0 });
-            if ((v10 - level) * (v11 - level) <= 0 && v10 !== v11) pts.push({ x: x1, y: y0 + (y1 - y0) * interp(v10, v11, level) });
-            if ((v01 - level) * (v11 - level) <= 0 && v01 !== v11) pts.push({ x: x0 + (x1 - x0) * interp(v01, v11, level), y: y1 });
-            if ((v00 - level) * (v01 - level) <= 0 && v00 !== v01) pts.push({ x: x0, y: y0 + (y1 - y0) * interp(v00, v01, level) });
-            if (pts.length >= 2) {
-              ctx.beginPath();
-              ctx.moveTo(pts[0].x, pts[0].y);
-              ctx.lineTo(pts[1].x, pts[1].y);
-              if (pts.length >= 4) {
-                ctx.moveTo(pts[2].x, pts[2].y);
-                ctx.lineTo(pts[3].x, pts[3].y);
-              }
-              ctx.stroke();
-              if (labeled < 3 && li % 2 === 0 && i % 14 === 6 && j % 12 === 5) {
-                ctx.fillText(String(level), pts[0].x + 3, pts[0].y - 3);
-                labeled++;
-              }
-            }
-          }
-        }
-      });
-      ctx.restore();
-    }
-
-    function wxDrawWaveColorbar(ctx, width, height) {
-      const x = width - 62;
-      const y = 92;
-      const h = height - 250;
-      const bands = [
-        { c: '#7c3aed', t: '8' },
-        { c: '#ef4444', t: '6' },
-        { c: '#f97316', t: '5' },
-        { c: '#eab308', t: '4' },
-        { c: '#2563eb', t: '3' },
-        { c: '#38bdf8', t: '2' },
-        { c: '#4ade80', t: '1' },
-        { c: '#67e8f9', t: '' }
-      ];
-      const bh = h / bands.length;
-      bands.forEach(function(b, i) {
-        ctx.fillStyle = b.c;
-        ctx.fillRect(x, y + i * bh, 16, bh + 0.4);
-        if (b.t) {
-          ctx.fillStyle = '#0f172a';
-          ctx.font = '11px system-ui, sans-serif';
-          ctx.fillText(b.t, x + 20, y + i * bh + 4);
-        }
-      });
-      ctx.strokeStyle = '#0f172a';
-      ctx.strokeRect(x, y, 16, h);
-      ctx.beginPath();
-      ctx.moveTo(x, y);
-      ctx.lineTo(x + 8, y - 10);
-      ctx.lineTo(x + 16, y);
-      ctx.closePath();
-      ctx.fillStyle = '#4c1d95';
-      ctx.fill();
-      ctx.fillStyle = '#0f172a';
-      ctx.font = '10px system-ui, sans-serif';
-      ctx.save();
-      ctx.translate(width - 16, y + h / 2);
-      ctx.rotate(-Math.PI / 2);
-      ctx.fillText('Hs m', 0, 0);
-      ctx.restore();
-    }
-
-    function wxDrawWaveHud(ctx, st, width, height) {
-      const x = 16;
-      const y = height - 124;
-      ctx.fillStyle = 'rgba(255, 255, 255, 0.92)';
-      ctx.fillRect(x, y, 292, 112);
-      ctx.strokeStyle = '#334155';
-      ctx.strokeRect(x, y, 292, 112);
-      ctx.fillStyle = '#0f172a';
-      ctx.font = '700 13px system-ui, sans-serif';
-      ctx.fillText('Ship after weather', x + 10, y + 20);
-      ctx.font = '12px system-ui, sans-serif';
-      ctx.fillText('Heading ' + Math.round(st.heading) + '°', x + 10, y + 40);
-      ctx.fillText('STW ' + st.stw.toFixed(1) + ' kn    SOG ' + st.sog.toFixed(1) + ' kn', x + 10, y + 58);
-      ctx.fillText('Hs ' + (st.hs != null ? st.hs.toFixed(1) : '—') + ' m    Swell ' +
-        (st.swellHs != null ? st.swellHs.toFixed(1) : '—') + ' m', x + 10, y + 76);
-      ctx.fillText(wxFmt(st.time), x + 10, y + 96);
-    }
-
-    function wxRenderWaveChartFrame(ctx, frame, frames, layout, landMask) {
-      const w = ctx.canvas.width;
-      const h = ctx.canvas.height;
-      const st = wxInterpTimeline(frames <= 1 ? 0 : frame / (frames - 1));
-      ctx.fillStyle = '#f8fafc';
-      ctx.fillRect(0, 0, w, h);
-      ctx.fillStyle = '#0f172a';
-      ctx.font = '700 16px system-ui, sans-serif';
-      ctx.textAlign = 'center';
-      ctx.fillText(wxFmt(st.time).replace('Z', ' UTC'), w / 2, 24);
-      ctx.font = '700 13px system-ui, sans-serif';
-      ctx.fillText('Combined Wave [mHs] - Wind Barbs - Pressure contours', w / 2, 44);
-      ctx.textAlign = 'left';
-
-      wxPaintWaveField(ctx, layout, st.time, landMask);
-      wxDrawWaveLandOutline(ctx, layout);
-      wxDrawPressureContours(ctx, layout, st.time);
-      wxDrawWaveWindBarbs(ctx, layout, st.time);
-      wxDrawWaveGraticule(ctx, layout);
-
-      ctx.save();
-      ctx.beginPath();
-      ctx.rect(layout.left, layout.top, layout.right - layout.left, layout.bottom - layout.top);
-      ctx.clip();
-      ctx.beginPath();
-      wxTimeline.forEach(function(p, i) {
-        const xy = layout.project(p.lat, p.lng);
-        if (i === 0) ctx.moveTo(xy.x, xy.y); else ctx.lineTo(xy.x, xy.y);
-      });
-      ctx.setLineDash([7, 5]);
-      ctx.strokeStyle = '#f97316';
-      ctx.lineWidth = 2.4;
-      ctx.stroke();
-      ctx.setLineDash([]);
-      const ship = layout.project(st.lat, st.lng);
-      ctx.save();
-      ctx.translate(ship.x, ship.y);
-      ctx.rotate(st.heading * Math.PI / 180);
-      ctx.beginPath();
-      ctx.moveTo(0, -11);
-      ctx.lineTo(7, 9);
-      ctx.lineTo(0, 4);
-      ctx.lineTo(-7, 9);
-      ctx.closePath();
-      ctx.fillStyle = '#f97316';
-      ctx.strokeStyle = '#7c2d12';
-      ctx.lineWidth = 1.2;
-      ctx.fill();
-      ctx.stroke();
-      ctx.restore();
-      ctx.fillStyle = '#7c2d12';
-      ctx.font = '700 12px system-ui, sans-serif';
-      ctx.fillText(Math.round(st.heading) + '°  ' + st.sog.toFixed(1) + ' kn', ship.x + 12, ship.y - 10);
-      ctx.restore();
-
-      wxDrawWaveColorbar(ctx, w, h);
-      wxDrawWaveHud(ctx, st, w, h);
-    }
-
-    function wxRenderAviFrame(ctx, kind, frame, frames, project, particles, layout, landMask) {
-      if (kind === 'waves' && layout && landMask) {
-        wxRenderWaveChartFrame(ctx, frame, frames, layout, landMask);
-        return;
-      }
-      const w = ctx.canvas.width;
-      const h = ctx.canvas.height;
-      const st = wxInterpTimeline(frames <= 1 ? 0 : frame / (frames - 1));
-      ctx.fillStyle = '#071525';
-      ctx.fillRect(0, 0, w, h);
-
-      if (kind === 'waves') {
-        for (let y = 36; y < h; y += 12) {
-          ctx.beginPath();
-          for (let x = 0; x <= w; x += 8) {
-            const yy = y + Math.sin(x * 0.028 + frame * 0.38 + y * 0.03) * (2.2 + (st.hs || 0.8) * 1.1);
-            if (x === 0) ctx.moveTo(x, yy); else ctx.lineTo(x, yy);
-          }
-          ctx.strokeStyle = wxHsColor(st.hs);
-          ctx.globalAlpha = 0.18;
-          ctx.lineWidth = 1.4;
-          ctx.stroke();
-        }
-        ctx.globalAlpha = 1;
-      }
-
-      ctx.beginPath();
-      wxTimeline.forEach(function(p, i) {
-        const xy = project(p.lat, p.lng);
-        if (i === 0) ctx.moveTo(xy.x, xy.y); else ctx.lineTo(xy.x, xy.y);
-      });
-      ctx.strokeStyle = '#38bdf8';
-      ctx.lineWidth = 3;
-      ctx.stroke();
-
-      const step = Math.max(1, Math.floor(wxTimeline.length / 14));
-      for (let i = 0; i < wxTimeline.length; i += step) {
-        const p = wxTimeline[i];
-        const xy = project(p.lat, p.lng);
-        if (kind === 'waves') {
-          ctx.beginPath();
-          ctx.arc(xy.x, xy.y, 7 + Math.min(10, (p.hs || 0) * 1.5), 0, Math.PI * 2);
-          ctx.fillStyle = wxHsColor(p.hs);
-          ctx.globalAlpha = 0.55;
-          ctx.fill();
-          ctx.globalAlpha = 1;
-          if (p.swellHs != null && p.swellDir != null) {
-            const tip = wxDest(p.lat, p.lng, 10 + p.swellHs * 5, p.swellDir);
-            const txy = project(tip.lat, tip.lng);
-            ctx.beginPath();
-            ctx.moveTo(xy.x, xy.y);
-            ctx.lineTo(txy.x, txy.y);
-            ctx.strokeStyle = wxHsColor(p.swellHs);
-            ctx.lineWidth = 2.4;
-            ctx.stroke();
-          }
-        } else if (p.currentKt != null && p.currentDir != null) {
-          const tip = wxDest(p.lat, p.lng, 8 + p.currentKt * 10, p.currentDir);
-          const txy = project(tip.lat, tip.lng);
-          ctx.beginPath();
-          ctx.moveTo(xy.x, xy.y);
-          ctx.lineTo(txy.x, txy.y);
-          ctx.strokeStyle = wxCurrentColor(p.currentKt);
-          ctx.lineWidth = 2.2;
-          ctx.stroke();
-          ctx.beginPath();
-          ctx.arc(txy.x, txy.y, 2.6, 0, Math.PI * 2);
-          ctx.fillStyle = wxCurrentColor(p.currentKt);
-          ctx.fill();
-        }
-      }
-
-      if (kind === 'currents') {
-        particles.forEach(function(pt) {
-          const idx = Math.max(0, Math.min(wxTimeline.length - 1, Math.round(pt.u * (wxTimeline.length - 1))));
-          const src = wxTimeline[idx];
-          const uv = wxCurrentUV(src.currentKt, src.currentDir);
-          pt.lat += uv.v * 0.012;
-          pt.lng += uv.u * 0.012;
-          pt.life -= 1;
-          if (pt.life <= 0) {
-            pt.u = Math.random();
-            const spawn = wxInterpTimeline(pt.u);
-            pt.lat = spawn.lat + (Math.random() - 0.5) * 0.18;
-            pt.lng = spawn.lng + (Math.random() - 0.5) * 0.18;
-            pt.life = 18 + Math.random() * 16;
-          }
-          const xy = project(pt.lat, pt.lng);
-          ctx.beginPath();
-          ctx.arc(xy.x, xy.y, 2.2, 0, Math.PI * 2);
-          ctx.fillStyle = wxCurrentColor(src.currentKt);
-          ctx.globalAlpha = 0.9;
-          ctx.fill();
-          ctx.globalAlpha = 1;
-        });
-      }
-
-      const ship = project(st.lat, st.lng);
-      wxDrawAviShip(ctx, ship, st.heading);
-      ctx.fillStyle = '#f8fafc';
-      ctx.font = '700 12px system-ui, sans-serif';
-      ctx.fillText(Math.round(st.heading) + '°  ' + st.sog.toFixed(1) + ' kn', ship.x + 12, ship.y - 12);
-      wxDrawAviHud(ctx, st, kind, w);
-      wxDrawAviLegend(ctx, kind, h);
-    }
-
-    function wxAviBytes(str) {
-      const out = new Uint8Array(str.length);
-      for (let i = 0; i < str.length; i++) out[i] = str.charCodeAt(i);
-      return out;
-    }
-
-    function wxAviU16(n) {
-      return new Uint8Array([n & 255, (n >> 8) & 255]);
-    }
-
-    function wxAviU32(n) {
-      return new Uint8Array([n & 255, (n >>> 8) & 255, (n >>> 16) & 255, (n >>> 24) & 255]);
-    }
-
-    function wxAviConcat(parts) {
-      let len = 0;
-      parts.forEach(function(p) { len += p.length; });
-      const out = new Uint8Array(len);
-      let o = 0;
-      parts.forEach(function(p) { out.set(p, o); o += p.length; });
-      return out;
-    }
-
-    function wxAviChunk(fourcc, data) {
-      const pad = data.length & 1;
-      return wxAviConcat([
-        wxAviBytes(fourcc),
-        wxAviU32(data.length),
-        data,
-        pad ? new Uint8Array(1) : new Uint8Array(0)
-      ]);
-    }
-
-    function wxAviList(fourcc, data) {
-      return wxAviChunk('LIST', wxAviConcat([wxAviBytes(fourcc), data]));
-    }
-
-    function wxJpegFromCanvas(canvas) {
-      const dataUrl = canvas.toDataURL('image/jpeg', 0.84);
-      const bin = atob(dataUrl.split(',')[1]);
-      const out = new Uint8Array(bin.length);
-      for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
-      return out;
-    }
-
-    function wxEncodeMjpegAvi(frames, width, height, fps) {
-      const n = frames.length;
-      let maxFrame = 0;
-      frames.forEach(function(f) { if (f.length > maxFrame) maxFrame = f.length; });
-      const micro = Math.round(1e6 / fps);
-      const avih = wxAviConcat([
-        wxAviU32(micro), wxAviU32(maxFrame * fps), wxAviU32(0), wxAviU32(0x10),
-        wxAviU32(n), wxAviU32(0), wxAviU32(1), wxAviU32(maxFrame),
-        wxAviU32(width), wxAviU32(height), wxAviU32(0), wxAviU32(0), wxAviU32(0), wxAviU32(0)
-      ]);
-      const strh = wxAviConcat([
-        wxAviBytes('vids'), wxAviBytes('MJPG'), wxAviU32(0), wxAviU16(0), wxAviU16(0),
-        wxAviU32(0), wxAviU32(1), wxAviU32(fps), wxAviU32(0), wxAviU32(n),
-        wxAviU32(maxFrame), wxAviU32(0xffffffff), wxAviU32(0),
-        wxAviU16(0), wxAviU16(0), wxAviU16(width), wxAviU16(height)
-      ]);
-      const strf = wxAviConcat([
-        wxAviU32(40), wxAviU32(width), wxAviU32(height), wxAviU16(1), wxAviU16(24),
-        wxAviBytes('MJPG'), wxAviU32(maxFrame), wxAviU32(0), wxAviU32(0), wxAviU32(0), wxAviU32(0)
-      ]);
-      const hdrl = wxAviList('hdrl', wxAviConcat([
-        wxAviChunk('avih', avih),
-        wxAviList('strl', wxAviConcat([wxAviChunk('strh', strh), wxAviChunk('strf', strf)]))
-      ]));
-      const moviParts = [wxAviBytes('movi')];
-      const idxParts = [];
-      let offset = 4;
-      frames.forEach(function(jpeg) {
-        const chunk = wxAviChunk('00dc', jpeg);
-        moviParts.push(chunk);
-        idxParts.push(wxAviConcat([
-          wxAviBytes('00dc'), wxAviU32(0x10), wxAviU32(offset), wxAviU32(jpeg.length)
-        ]));
-        offset += chunk.length;
-      });
-      const movi = wxAviList('movi', wxAviConcat(moviParts.slice(1)));
-      const idx1 = wxAviChunk('idx1', wxAviConcat(idxParts));
-      const body = wxAviConcat([wxAviBytes('AVI '), hdrl, movi, idx1]);
-      return new Blob([wxAviConcat([wxAviBytes('RIFF'), wxAviU32(body.length), body])], { type: 'video/avi' });
-    }
-
-    async function wxEnsureTwinForAnim() {
-      if (!wxEnsureRoute()) throw new Error('Need Port A and Port B, or at least two waypoints.');
-      if (wxTimeline.length < 2) await wxBuildTwin();
-      if (wxTimeline.length < 2) throw new Error('Could not build the twin voyage for animation.');
-    }
-
-    async function wxRenderRouteAvi(kind) {
-      await wxEnsureTwinForAnim();
-      const waves = kind === 'waves';
-      const width = 960;
-      const height = waves ? 720 : 540;
-      const fps = waves ? 6 : 8;
-      const framesN = waves ? 48 : 64;
-      const canvas = document.createElement('canvas');
-      canvas.width = width;
-      canvas.height = height;
-      const ctx = canvas.getContext('2d');
-      const project = wxAviProjector(width, height, 48);
-      const layout = waves ? wxWaveChartLayout(width, height) : null;
-      let landMask = null;
-      if (waves) {
-        wxStatus('Loading combined-wave chart for the selected route…');
-        await wxLoadAviWaveField(layout);
-        wxStatus('Drawing coastlines…');
-        landMask = wxBuildWaveLandMask(layout);
-      }
-      const particles = [];
-      if (!waves) {
-        for (let i = 0; i < 70; i++) {
-          const u = Math.random();
-          const spawn = wxInterpTimeline(u);
-          particles.push({
-            u: u,
-            lat: spawn.lat + (Math.random() - 0.5) * 0.18,
-            lng: spawn.lng + (Math.random() - 0.5) * 0.18,
-            life: 12 + Math.random() * 20
-          });
-        }
-      }
-      const jpegs = [];
-      for (let i = 0; i < framesN; i++) {
-        wxRenderAviFrame(ctx, kind, i, framesN, project, particles, layout, landMask);
-        jpegs.push(wxJpegFromCanvas(canvas));
-        wxStatus('Rendering ' + (waves ? 'wave/swell' : 'currents') + ' AVI ' + (i + 1) + '/' + framesN);
-        await new Promise(function(resolve) { setTimeout(resolve, 0); });
-      }
-      return wxEncodeMjpegAvi(jpegs, width, height, fps);
-    }
-
-    async function wxDownloadRouteAvi(kind) {
-      try {
-        wxStatus('Preparing route animation…');
-        const blob = await wxRenderRouteAvi(kind);
-        const a = document.createElement('a');
-        a.href = URL.createObjectURL(blob);
-        a.download = kind === 'waves' ? 'navoptix_route_waves_swell.avi' : 'navoptix_route_currents.avi';
-        a.click();
-        setTimeout(function() { URL.revokeObjectURL(a.href); }, 4000);
-        wxStatus('Downloaded ' + a.download + ' · ' + Math.round(blob.size / 1024) + ' KB');
-        return blob;
-      } catch (err) {
-        console.warn(err);
-        wxStatus(err && err.message ? err.message : 'Animation export failed');
         return null;
       }
     }
-
-    document.getElementById('wx-btn-run').addEventListener('click', function() { wxBuildTwin(); });
-    document.getElementById('wx-btn-play').addEventListener('click', wxPlay);
-    document.getElementById('wx-btn-pause').addEventListener('click', wxPause);
-    document.getElementById('wx-btn-avi-waves').addEventListener('click', function() { wxDownloadRouteAvi('waves'); });
-    document.getElementById('wx-btn-avi-currents').addEventListener('click', function() { wxDownloadRouteAvi('currents'); });
-    document.getElementById('wx-scrub').addEventListener('input', function() {
-      if (!wxTimeline.length) return;
-      const idx = Math.round((parseInt(this.value, 10) / 1000) * (wxTimeline.length - 1));
-      wxShowState(idx);
-    });
-
-    const wxWeatherControl = L.control.layers(null, {
-      'Wave height (Hs)': wxWaveLayer,
-      'Swell direction': wxSwellLayer,
-      'Wind vectors': wxWindLayer,
-      'Route weather samples': wxRouteLayer
-    }, { collapsed: false, position: 'topleft' }).addTo(map);
-    const wxWeatherBox = wxWeatherControl.getContainer();
-    if (wxWeatherBox && !wxWeatherBox.querySelector('.wx-weather-layers-title')) {
-      const title = document.createElement('div');
-      title.className = 'wx-weather-layers-title';
-      title.textContent = 'Weather layers';
-      wxWeatherBox.insertBefore(title, wxWeatherBox.firstChild);
+    function writeStore(store) {
+      localStorage.setItem(STORE_KEY, JSON.stringify(store));
     }
+    function readSession() {
+      try {
+        const raw = sessionStorage.getItem(SESSION_KEY);
+        return raw ? JSON.parse(raw) : null;
+      } catch (err) {
+        return null;
+      }
+    }
+    function writeSession(user) {
+      if (user) sessionStorage.setItem(SESSION_KEY, JSON.stringify(user));
+      else sessionStorage.removeItem(SESSION_KEY);
+    }
+    function readLock() {
+      try {
+        return JSON.parse(sessionStorage.getItem(LOCK_KEY) || '{"fails":0}');
+      } catch (err) {
+        return { fails: 0 };
+      }
+    }
+    function writeLock(state) {
+      sessionStorage.setItem(LOCK_KEY, JSON.stringify(state));
+    }
+    function bytesToB64(bytes) {
+      let s = '';
+      bytes.forEach(function(b) { s += String.fromCharCode(b); });
+      return btoa(s);
+    }
+    function b64ToBytes(b64) {
+      const s = atob(b64);
+      const out = new Uint8Array(s.length);
+      for (let i = 0; i < s.length; i++) out[i] = s.charCodeAt(i);
+      return out;
+    }
+    async function hashPassword(password, saltB64) {
+      if (!window.crypto || !crypto.subtle) throw new Error('no crypto');
+      const salt = saltB64 ? b64ToBytes(saltB64) : crypto.getRandomValues(new Uint8Array(16));
+      const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(password), 'PBKDF2', false, ['deriveBits']);
+      const bits = await crypto.subtle.deriveBits({ name: 'PBKDF2', salt: salt, iterations: 120000, hash: 'SHA-256' }, key, 256);
+      return { salt: saltB64 || bytesToB64(salt), hash: bytesToB64(new Uint8Array(bits)) };
+    }
+    function clientExists(id) {
+      return CLIENTS.some(function(c) { return c.id === id; });
+    }
+    function vesselsFor(user) {
+      if (!user) return [];
+      if (user.role === 'analyst') return VESSELS.slice();
+      return VESSELS.filter(function(v) { return v.client_id === user.client_id; });
+    }
+    function loginId(user) {
+      return ((user && (user.email || user.username)) || '').trim();
+    }
+    function findUser(store, typed) {
+      const key = (typed || '').trim().toLowerCase();
+      return store.users.find(function(u) {
+        return loginId(u).toLowerCase() === key || (u.username || '').toLowerCase() === key;
+      });
+    }
+    function validEmail(value) {
+      return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value || '');
+    }
+    function generatePassword() {
+      const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789';
+      const bytes = crypto.getRandomValues(new Uint8Array(12));
+      let out = '';
+      for (let i = 0; i < bytes.length; i++) out += alphabet[bytes[i] % alphabet.length];
+      return out;
+    }
+    function paintHeader() {
+      const n = document.getElementById('hdr-user');
+      const shown = current ? (current.display_name || current.email || current.username) : '';
+      if (n) n.textContent = current ? (shown + ' · ' + roleLabel(current.role)) : '';
+      const hint = document.getElementById('hdr-hint');
+      if (hint) {
+        hint.textContent = isUser()
+          ? 'Read-only planned voyage. Compute and waypoint edit are locked.'
+          : 'Click near leg to insert • Click sea to append • Drag node • Right-click to delete';
+      }
+      document.body.classList.toggle('role-client', isUser());
+      document.body.classList.toggle('role-analyst', canEdit());
+      const usersBtn = document.getElementById('hdr-users');
+      if (usersBtn) usersBtn.style.display = canEdit() ? '' : 'none';
+    }
+    function clearDesk() {
+      waypoints = [];
+      historyStack = [];
+      redoStack = [];
+      if (typeof renderAll === 'function') renderAll();
+      const list = document.getElementById('vessel-list');
+      if (list) list.innerHTML = '';
+    }
+    function renderVessels() {
+      const list = document.getElementById('vessel-list');
+      const empty = document.getElementById('vessel-empty');
+      if (!list) return;
+      const rows = vesselsFor(current);
+      list.innerHTML = '';
+      rows.forEach(function(v) {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.textContent = v.name;
+        btn.onclick = function() { openVessel(v.id); };
+        list.appendChild(btn);
+      });
+      if (empty) empty.hidden = rows.length > 0;
+    }
+    function openVessel(id) {
+      const allowed = vesselsFor(current);
+      const vessel = allowed.find(function(v) { return v.id === id; });
+      if (!vessel) return;
+      waypoints = vessel.waypoints.map(function(wp) { return Object.assign({}, wp); });
+      historyStack = [];
+      redoStack = [];
+      const nameEl = document.getElementById('route-name');
+      if (nameEl) nameEl.value = vessel.route_name;
+      renderAll();
+      if (waypoints.length > 0) {
+        map.fitBounds(L.latLngBounds(waypoints.map(function(w) { return [w.lat, w.lng]; })), { padding: [50, 50] });
+      }
+      const statusEl = document.getElementById('opt-status');
+      if (statusEl) statusEl.textContent = 'Opened planned voyage for ' + vessel.name + '.';
+    }
+    function fillClientSelect() {
+      const sel = document.getElementById('usr-client');
+      if (!sel) return;
+      sel.innerHTML = '<option value="">Select client…</option>' + CLIENTS.map(function(c) {
+        return '<option value="' + c.id + '">' + c.name + '</option>';
+      }).join('');
+    }
+    function syncClientWrap() {
+      const role = document.getElementById('usr-role');
+      const wrap = document.getElementById('usr-client-wrap');
+      if (wrap) wrap.style.display = (role && role.value === 'client') ? '' : 'none';
+    }
+    function setUsrMsg(text, isErr) {
+      const el = document.getElementById('usr-msg');
+      if (!el) return;
+      el.textContent = text || '';
+      el.classList.toggle('err', !!isErr);
+    }
+    function renderUsers() {
+      const box = document.getElementById('users-table');
+      if (!box) return;
+      const store = readStore();
+      if (!store) {
+        box.innerHTML = '<div>Analyst login is not configured on this server</div>';
+        return;
+      }
+      if (!store.users.length) {
+        box.innerHTML = '<div id="users-empty">No logins yet.</div>';
+        return;
+      }
+      box.innerHTML = store.users.map(function(u) {
+        const access = u.role === 'analyst' ? 'Admin' : 'User';
+        const client = u.client_id ? (' · ' + ((CLIENTS.find(function(c) { return c.id === u.client_id; }) || {}).name || u.client_id)) : '';
+        const label = (u.display_name ? (u.display_name + ' · ') : '') + loginId(u) + ' · ' + access + client;
+        return '<div class="usr-line"><span>' + label + '</span>' +
+          '<button type="button" data-del="' + loginId(u) + '">Remove</button></div>';
+      }).join('');
+      box.querySelectorAll('button[data-del]').forEach(function(btn) {
+        btn.onclick = function() { deleteLogin(btn.getAttribute('data-del')); };
+      });
+    }
+    function openUsers() {
+      if (!canEdit()) return;
+      document.body.classList.add('view-users');
+      const panel = document.getElementById('users-manager');
+      if (panel) panel.setAttribute('aria-hidden', 'false');
+      fillClientSelect();
+      syncClientWrap();
+      renderUsers();
+      setUsrMsg('');
+    }
+    function closeUsers() {
+      document.body.classList.remove('view-users');
+      const panel = document.getElementById('users-manager');
+      if (panel) panel.setAttribute('aria-hidden', 'true');
+    }
+    async function sendInviteEmail(personName, email, password) {
+      const response = await fetch(INVITE_API + '/api/v1/ecdis/send-login-email', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          person_name: personName,
+          email: email,
+          temporary_password: password
+        })
+      });
+      const body = await response.json().catch(function() { return {}; });
+      if (!response.ok) {
+        return { status: 'error', detail: 'Could not reach the NavOptix backend' };
+      }
+      return (body && body.result) || { status: 'error', detail: 'The email was not sent' };
+    }
+    function showResend(on) {
+      const btn = document.getElementById('usr-resend');
+      if (btn) btn.hidden = !on;
+    }
+    async function createLogin() {
+      if (!canEdit()) return;
+      const personName = (document.getElementById('usr-name').value || '').trim();
+      const email = (document.getElementById('usr-email').value || '').trim();
+      const role = document.getElementById('usr-role').value;
+      const clientId = document.getElementById('usr-client').value;
+      if (!personName || !email) {
+        setUsrMsg('Person name and email are required.', true);
+        return;
+      }
+      if (!validEmail(email)) {
+        setUsrMsg('Enter a valid email address.', true);
+        return;
+      }
+      if (role === 'client' && !clientExists(clientId)) {
+        setUsrMsg('Client logins must be linked to an existing client', true);
+        return;
+      }
+      const store = readStore();
+      if (!store) {
+        setUsrMsg('Analyst login is not configured on this server', true);
+        return;
+      }
+      if (findUser(store, email)) {
+        setUsrMsg('That email is already in use.', true);
+        return;
+      }
+      try {
+        const password = generatePassword();
+        const hashed = await hashPassword(password);
+        store.users.push({
+          username: email,
+          email: email,
+          display_name: personName,
+          salt: hashed.salt,
+          hash: hashed.hash,
+          role: role === 'client' ? 'client' : 'analyst',
+          client_id: role === 'client' ? clientId : null,
+          must_change_password: true
+        });
+        writeStore(store);
+        document.getElementById('usr-name').value = '';
+        document.getElementById('usr-email').value = '';
+        pendingInvite = { person_name: personName, email: email, role: role, client_id: clientId };
+        renderUsers();
+        const sent = await sendInviteEmail(personName, email, password);
+        if (sent.status === 'sent') {
+          pendingInvite = null;
+          showResend(false);
+          setUsrMsg('Login created. The password was sent to the email address. NavOptix does not show the password again.');
+        } else {
+          showResend(true);
+          setUsrMsg('Login created. The email was not sent. NavOptix does not show the password again.', true);
+        }
+      } catch (err) {
+        setUsrMsg('Could not reach the NavOptix backend', true);
+        showResend(!!pendingInvite);
+      }
+    }
+    async function resendInvite() {
+      if (!canEdit() || !pendingInvite) return;
+      const store = readStore();
+      if (!store) {
+        setUsrMsg('Analyst login is not configured on this server', true);
+        return;
+      }
+      const user = findUser(store, pendingInvite.email);
+      if (!user) {
+        setUsrMsg('That login is no longer in the list.', true);
+        showResend(false);
+        pendingInvite = null;
+        return;
+      }
+      try {
+        const password = generatePassword();
+        const hashed = await hashPassword(password);
+        user.salt = hashed.salt;
+        user.hash = hashed.hash;
+        user.must_change_password = true;
+        writeStore(store);
+        const sent = await sendInviteEmail(pendingInvite.person_name, pendingInvite.email, password);
+        if (sent.status === 'sent') {
+          pendingInvite = null;
+          showResend(false);
+          setUsrMsg('Login created. The password was sent to the email address. NavOptix does not show the password again.');
+        } else {
+          showResend(true);
+          setUsrMsg('Login created. The email was not sent. NavOptix does not show the password again.', true);
+        }
+      } catch (err) {
+        setUsrMsg('Could not reach the NavOptix backend', true);
+      }
+    }
+    function deleteLogin(username) {
+      if (!canEdit()) return;
+      if (current && loginId(current).toLowerCase() === String(username || '').toLowerCase()) {
+        setUsrMsg('You cannot delete the account you are signed in as', true);
+        return;
+      }
+      const store = readStore();
+      if (!store) {
+        setUsrMsg('Analyst login is not configured on this server', true);
+        return;
+      }
+      store.users = store.users.filter(function(u) { return loginId(u).toLowerCase() !== String(username || '').toLowerCase(); });
+      writeStore(store);
+      setUsrMsg('Login removed.');
+      renderUsers();
+    }
+    function showPasswordChange(on, force) {
+      document.body.classList.toggle('needs-password-change', !!on);
+      const el = document.getElementById('change-pass');
+      if (el) el.setAttribute('aria-hidden', on ? 'false' : 'true');
+      const cancel = document.getElementById('cp-cancel');
+      if (cancel) cancel.hidden = !!force;
+      const msg = document.getElementById('cp-msg');
+      if (msg) msg.textContent = '';
+    }
+    function enterDesk(user) {
+      current = {
+        username: loginId(user),
+        email: user.email || user.username,
+        display_name: user.display_name || '',
+        role: user.role,
+        client_id: user.client_id || null,
+        must_change_password: !!user.must_change_password
+      };
+      writeSession(current);
+      writeLock({ fails: 0 });
+      const pass = document.getElementById('al-pass');
+      if (pass) pass.value = '';
+      setMsg('');
+      if (current.must_change_password) {
+        showLogin(false);
+        showPasswordChange(true, true);
+        document.body.classList.add('needs-login');
+        return;
+      }
+      showPasswordChange(false, false);
+      showLogin(false);
+      document.body.classList.remove('needs-login');
+      paintHeader();
+      renderVessels();
+      closeUsers();
+      if (isUser()) {
+        const first = vesselsFor(current)[0];
+        if (first) openVessel(first.id);
+        else clearDesk();
+      }
+      setTimeout(function() { map.invalidateSize(); resizeCanvas(); }, 50);
+    }
+    function logout() {
+      current = null;
+      writeSession(null);
+      closeUsers();
+      paintHeader();
+      clearDesk();
+      showPasswordChange(false, false);
+      showLogin(true);
+      setupMode = false;
+      const sub = document.getElementById('al-sub');
+      const btn = document.getElementById('al-submit');
+      if (sub) sub.textContent = 'Sign in with your email and password.';
+      if (btn) btn.textContent = 'Sign in';
+      const nameWrap = document.getElementById('al-name-label');
+      const nameEl = document.getElementById('al-name');
+      if (nameWrap) nameWrap.hidden = true;
+      if (nameEl) { nameEl.hidden = true; nameEl.required = false; nameEl.value = ''; }
+      const userEl = document.getElementById('al-user');
+      const passEl = document.getElementById('al-pass');
+      if (userEl) userEl.value = '';
+      if (passEl) passEl.value = '';
+      setMsg('');
+    }
+    async function submitPasswordChange(ev) {
+      ev.preventDefault();
+      const msg = document.getElementById('cp-msg');
+      if (msg) msg.textContent = '';
+      if (!current) return;
+      const currentPass = document.getElementById('cp-current').value || '';
+      const nextPass = document.getElementById('cp-new').value || '';
+      const confirmPass = document.getElementById('cp-confirm').value || '';
+      if (!nextPass || nextPass !== confirmPass) {
+        if (msg) msg.textContent = 'The new passwords do not match.';
+        return;
+      }
+      const store = readStore();
+      if (!store) {
+        if (msg) msg.textContent = 'Analyst login is not configured on this server';
+        return;
+      }
+      const user = findUser(store, loginId(current));
+      if (!user) {
+        if (msg) msg.textContent = 'Invalid username or password';
+        return;
+      }
+      try {
+        const hashed = await hashPassword(currentPass, user.salt);
+        if (hashed.hash !== user.hash) {
+          if (msg) msg.textContent = 'Invalid username or password';
+          return;
+        }
+        const next = await hashPassword(nextPass);
+        user.salt = next.salt;
+        user.hash = next.hash;
+        user.must_change_password = false;
+        writeStore(store);
+        document.getElementById('cp-current').value = '';
+        document.getElementById('cp-new').value = '';
+        document.getElementById('cp-confirm').value = '';
+        enterDesk(user);
+      } catch (err) {
+        if (msg) msg.textContent = 'Sign-in could not be completed. Try again.';
+      }
+    }
+    async function submitLogin(ev) {
+      ev.preventDefault();
+      setMsg('');
+      const lock = readLock();
+      if (lock.fails >= MAX_FAILS) {
+        setMsg('Too many failed sign-in attempts. Try again later.');
+        return;
+      }
+      const username = (document.getElementById('al-user').value || '').trim();
+      const password = document.getElementById('al-pass').value || '';
+      const personName = (document.getElementById('al-name') && document.getElementById('al-name').value || '').trim();
+      const store = readStore();
+      if (!store) {
+        setMsg('Analyst login is not configured on this server');
+        return;
+      }
+      if (!window.crypto || !crypto.subtle) {
+        setMsg('Analyst login is not configured on this server');
+        return;
+      }
+      try {
+        if (setupMode) {
+          if (!personName || !username || !password) return;
+          if (!validEmail(username)) {
+            setMsg('Enter a valid email address.');
+            return;
+          }
+          const hashed = await hashPassword(password);
+          const first = {
+            username: username,
+            email: username,
+            display_name: personName,
+            salt: hashed.salt,
+            hash: hashed.hash,
+            role: 'analyst',
+            client_id: null,
+            must_change_password: false
+          };
+          writeStore({ users: [first] });
+          enterDesk(first);
+          return;
+        }
+        const found = findUser(store, username);
+        if (!found) {
+          lock.fails += 1;
+          writeLock(lock);
+          setMsg(lock.fails >= MAX_FAILS ? 'Too many failed sign-in attempts. Try again later.' : 'Invalid username or password');
+          return;
+        }
+        const hashed = await hashPassword(password, found.salt);
+        if (hashed.hash !== found.hash) {
+          lock.fails += 1;
+          writeLock(lock);
+          setMsg(lock.fails >= MAX_FAILS ? 'Too many failed sign-in attempts. Try again later.' : 'Invalid username or password');
+          return;
+        }
+        enterDesk(found);
+      } catch (err) {
+        setMsg('Sign-in could not be completed. Try again.');
+      }
+    }
+    function boot() {
+      const form = document.getElementById('al-form');
+      if (form) form.addEventListener('submit', submitLogin);
+      const logoutBtn = document.getElementById('hdr-logout');
+      if (logoutBtn) logoutBtn.onclick = logout;
+      const usersBtn = document.getElementById('hdr-users');
+      if (usersBtn) usersBtn.onclick = openUsers;
+      const closeBtn = document.getElementById('usr-close');
+      if (closeBtn) closeBtn.onclick = closeUsers;
+      const createBtn = document.getElementById('usr-create');
+      if (createBtn) createBtn.onclick = function() { createLogin(); };
+      const resendBtn = document.getElementById('usr-resend');
+      if (resendBtn) resendBtn.onclick = function() { resendInvite(); };
+      const passBtn = document.getElementById('hdr-password');
+      if (passBtn) passBtn.onclick = function() { if (current) showPasswordChange(true, false); };
+      const cpForm = document.getElementById('cp-form');
+      if (cpForm) cpForm.addEventListener('submit', submitPasswordChange);
+      const cpCancel = document.getElementById('cp-cancel');
+      if (cpCancel) cpCancel.onclick = function() {
+        if (current && current.must_change_password) return;
+        showPasswordChange(false, false);
+      };
+      const roleSel = document.getElementById('usr-role');
+      if (roleSel) roleSel.onchange = syncClientWrap;
+      fillClientSelect();
+      syncClientWrap();
 
-    map.on('overlayadd', function(e) {
-      if (e.layer === wxWaveLayer || e.layer === wxSwellLayer || e.layer === wxWindLayer || e.layer === wxRouteLayer) {
-        document.getElementById('wx-legend').style.display = 'block';
-        if (!wxGrid) wxBuildGrid();
-        else wxRenderOverlays();
-        if (e.layer === wxRouteLayer) {
-          wxEnsureRoute();
-          wxRenderRouteWeather();
+      const store = readStore();
+      if (!store) {
+        showLogin(true);
+        setMsg('Analyst login is not configured on this server');
+        return;
+      }
+      setupMode = store.users.length === 0;
+      if (setupMode) {
+        const sub = document.getElementById('al-sub');
+        const btn = document.getElementById('al-submit');
+        const nameWrap = document.getElementById('al-name-label');
+        const nameEl = document.getElementById('al-name');
+        if (sub) sub.textContent = 'Create the first Admin with your name, email, and password.';
+        if (btn) btn.textContent = 'Create Admin';
+        if (nameWrap) nameWrap.hidden = false;
+        if (nameEl) { nameEl.hidden = false; nameEl.required = true; }
+      }
+      const sess = readSession();
+      if (sess && findUser(store, loginId(sess))) {
+        const live = findUser(store, loginId(sess));
+        if (live && live.role === sess.role) {
+          enterDesk(live);
+          return;
         }
       }
-    });
-    map.on('overlayremove', function(e) {
-      if (!wxOverlaysActive()) document.getElementById('wx-legend').style.display = 'none';
-    });
-    map.on('moveend', function() {
-      if (!wxOverlaysActive()) return;
-      clearTimeout(wxFetchTimer);
-      wxFetchTimer = setTimeout(wxBuildGrid, 400);
-    });
+      showLogin(true);
+    }
 
-    const spd = document.getElementById('vessel-speed');
-    if (spd) document.getElementById('wx-stw').value = spd.value || '14';
-    const now = new Date();
-    const local = new Date(now.getTime() - now.getTimezoneOffset() * 60000);
-    document.getElementById('wx-depart').value = local.toISOString().slice(0, 16);
+    const api = { canEdit: canEdit, logout: logout, current: function() { return current; } };
+    window.EcdisAccess = api;
+    boot();
+    return api;
   })();
 </script>
 </body>
